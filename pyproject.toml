@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dl-fantasy"
+version = "0.1.0"
+description = "Fantasy leagues for deadlock tournaments"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.165.1",
+    "sqlalchemy>=2.1.10",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["dl_fantasy"]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+extend-select = ["I", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.basedpyright]
+reportImportCycles = "none"
