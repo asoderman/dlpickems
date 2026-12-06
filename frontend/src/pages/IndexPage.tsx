@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useState } from 'react'
+import { DraftDisplay } from '../components/DraftDisplay'
+import { TeamDisplay } from '../components/TeamDisplay'
+import { useFetch } from '../hooks/useFetch'
+import type { DraftAccept, DraftOffer, TeamSummary, UserTeam } from '../types'
+
+export function IndexPage() {
+  const [offer, setOffer] = useState<DraftOffer | null>(null)
+  const [offerError, setOfferError] = useState<string | null>(null)
+  const [myTeam, setMyTeam] = useState<UserTeam | null>(null)
+  const [myTeamError, setMyTeamError] = useState<string | null>(null)
+  const teamsFetch = useFetch<TeamSummary[]>('/teams')
+
+  const loadOffer = useCallback(async () => {
+    try {
+      const response = await fetch('/draft/offer')
+      if (!response.ok) {
+        throw new Error(`Request failed: ${response.status}`)
+      }
+      setOffer((await response.json()) as DraftOffer)
+    } catch (err: unknown) {
+      setOfferError(err instanceof Error ? err.message : String(err))
+    }
+  }, [])
+
+  const loadMyTeam = useCallback(async () => {
+    try {
+      const response = await fetch('/draft/team')
+      if (!response.ok) {
+        throw new Error(`Request failed: ${response.status}`)
+      }
+      setMyTeam((await response.json()) as UserTeam)
+    } catch (err: unknown) {
+      setMyTeamError(err instanceof Error ? err.message : String(err))
+    }
+  }, [])
+
+  // Load the initial offer and team on mount.
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- fetch-on-mount; state is set after await.
+    void loadOffer()
+    // oxlint-disable-next-line react/set-state-in-effect -- fetch-on-mount; state is set after await.
+    void loadMyTeam()
+  }, [loadOffer, loadMyTeam])
+
+  const removePlayer = useCallback(
+    async (playerId: number) => {
+      if (myTeam === null) {
+        return
+      }
+      setMyTeamError(null)
+      try {
+        const response = await fetch(
+          `/user-teams/${myTeam.id}/players/${playerId}`,
+          { method: 'DELETE' },
+        )
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as
+            | { detail?: string }
+            | null
+          throw new Error(body?.detail ?? `Request failed: ${response.status}`)
+        }
+        setMyTeam((await response.json()) as UserTeam)
+      } catch (err: unknown) {
+        setMyTeamError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [myTeam],
+  )
+
+  const acceptPlayer = useCallback(
+    async (playerId: number) => {
+      if (offer === null) {
+        return
+      }
+      setOfferError(null)
+      const payload: DraftAccept = { offer_id: offer.id, player_id: playerId }
+      try {
+        const response = await fetch('/draft/accept', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as
+            | { detail?: string }
+            | null
+          throw new Error(body?.detail ?? `Request failed: ${response.status}`)
+        }
+        setOffer((await response.json()) as DraftOffer)
+        await loadMyTeam()
+      } catch (err: unknown) {
+        setOfferError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [offer, loadMyTeam],
+  )
+
+  const error = offerError ?? teamsFetch.error ?? myTeamError
+  if (error !== null) {
+    return (
+      <main>
+        <p className="error">{error}</p>
+      </main>
+    )
+  }
+  if (offer === null || teamsFetch.data === null || myTeam === null) {
+    return (
+      <main>
+        <p>Loading…</p>
+      </main>
+    )
+  }
+
+  const players = offer.players
+  const teamNamesById = new Map(
+    teamsFetch.data.map((team) => [team.id, team.name]),
+  )
+  const playerTeamNames = new Map(
+    players.map((player) => [
+      player.id,
+      player.team_id !== null
+        ? (teamNamesById.get(player.team_id) ?? 'Unknown Team')
+        : 'Free Agent',
+    ]),
+  )
+
+  return (
+    <main>
+      <h1>Draft</h1>
+      <DraftDisplay
+        id={0}
+        name="Offerings"
+        players={players.map(({ id, name }) => ({ id, name }))}
+        linkTitle={false}
+        showLogo={false}
+        playerTeamName={(player) => playerTeamNames.get(player.id)}
+        onSelect={(player) => void acceptPlayer(player.id)}
+        playerExtra={(player) => {
+          const draftPlayer = players.find((p) => p.id === player.id)
+          return (
+            <>
+              <div>Price: {draftPlayer?.price ?? '—'}</div>
+              <div>
+                Modifiers:{' '}
+                {draftPlayer !== undefined && draftPlayer.modifiers.length > 0
+                  ? draftPlayer.modifiers.join(', ')
+                  : 'none'}
+              </div>
+            </>
+          )
+        }}
+      />
+      <TeamDisplay
+        id={myTeam.id}
+        name={myTeam.name}
+        players={myTeam.players}
+        kind="userteam"
+        linkTitle={false}
+        playerExtra={(player) => (
+          <button
+            type="button"
+            className="team-display__remove"
+            onClick={() => void removePlayer(player.id)}
+          >
+            Remove (DEMO ONLY)
+          </button>
+        )}
+      />
+    </main>
+  )
+}

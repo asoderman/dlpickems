@@ -35,6 +35,36 @@ def create_team(payload: schemas.TeamCreate, db: DbSession) -> Team:
     return team
 
 
+@router.patch("/{team_id}", response_model=schemas.Team)
+def update_team(team_id: int, payload: schemas.TeamPatch, db: DbSession) -> Team:
+    team = db.scalar(
+        select(Team).where(Team.id == team_id).options(selectinload(Team.players))
+    )
+    if team is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
+        )
+    if (
+        db.scalar(select(Team.id).where(Team.name == payload.name, Team.id != team_id))
+        is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A team with this name already exists",
+        )
+    team.name = payload.name
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A team with this name already exists",
+        ) from None
+    db.refresh(team)
+    return team
+
+
 @router.get("", response_model=list[schemas.TeamSummary])
 def list_teams(db: DbSession) -> list[Team]:
     return list(db.scalars(select(Team).order_by(Team.id)))

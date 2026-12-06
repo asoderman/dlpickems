@@ -14,6 +14,14 @@ router = APIRouter(prefix="/user-teams", tags=["user-teams"])
 DbSession = Annotated[Session, Depends(get_db)]
 
 
+def _reload_user_team(db: Session, team_id: int) -> UserTeam:
+    """Re-query a user team with its players eager-loaded for serialization.
+
+    Returns the team by id; the row is guaranteed to exist after a commit.
+    """
+    return db.get(UserTeam, team_id, options=[selectinload(UserTeam.players)])
+
+
 @router.post("", response_model=schemas.UserTeam, status_code=status.HTTP_201_CREATED)
 def create_user_team(payload: schemas.UserTeamCreate, db: DbSession) -> UserTeam:
     if db.get(User, payload.user_id) is None:
@@ -40,14 +48,7 @@ def create_user_team(payload: schemas.UserTeamCreate, db: DbSession) -> UserTeam
             status_code=status.HTTP_409_CONFLICT,
             detail="This user already has a team with this name",
         ) from None
-    return (
-        db.scalar(
-            select(UserTeam)
-            .where(UserTeam.id == user_team.id)
-            .options(selectinload(UserTeam.players))
-        )
-        or user_team
-    )
+    return _reload_user_team(db, user_team.id)
 
 
 @router.get("", response_model=list[schemas.UserTeamSummary])
@@ -90,11 +91,28 @@ def add_player_to_user_team(
         )
     user_team.players.append(player)
     db.commit()
-    return (
-        db.scalar(
-            select(UserTeam)
-            .where(UserTeam.id == user_team_id)
-            .options(selectinload(UserTeam.players))
+    return _reload_user_team(db, user_team_id)
+
+
+@router.delete("/{user_team_id}/players/{player_id}", response_model=schemas.UserTeam)
+def remove_player_from_user_team(
+    user_team_id: int, player_id: int, db: DbSession
+) -> UserTeam:
+    user_team = db.get(UserTeam, user_team_id)
+    if user_team is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User team not found"
         )
-        or user_team
-    )
+    player = db.get(Player, player_id)
+    if player is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
+        )
+    if player not in user_team.players:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Player is not in this user team",
+        )
+    user_team.players.remove(player)
+    db.commit()
+    return _reload_user_team(db, user_team_id)

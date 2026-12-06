@@ -4,3 +4,21 @@ repos:
     hooks:
       - id: ruff-check
       - id: ruff-format
+
+  # Run the frontend's own npm scripts (see frontend/package.json) so lint and
+  # type-check stay in sync with the documented `npm run lint` / `npm run build`.
+  # Scoped to frontend files so commits that only touch Python don't need node.
+  - repo: local
+    hooks:
+      - id: frontend-lint
+        name: frontend-lint (oxlint)
+        entry: bash -c 'cd frontend && npm run lint'
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: frontend-typecheck
+        name: frontend-typecheck (tsc)
+        entry: bash -c 'cd frontend && npm run typecheck'
+        language: system
+        files: ^frontend/
+        pass_filenames: false

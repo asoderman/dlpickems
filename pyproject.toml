@@ -10,14 +10,15 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
+    "beautifulsoup4>=4.15.0",
     "fastapi>=0.165.1",
+    "httpx2>=2.18.0",
     "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.18.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -37,3 +38,9 @@ quote-style = "double"
 
 [tool.basedpyright]
 reportImportCycles = "none"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/backend"]
+
+[project.scripts]
+dev = "dl_fantasy._dev:main"
