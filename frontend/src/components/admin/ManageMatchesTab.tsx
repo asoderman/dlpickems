@@ -5,6 +5,7 @@ import { AdminField } from './AdminField'
 import { AdminTable } from './AdminTable'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { readError, type AdminStatus } from './error'
+import { matchSummaryColumns } from './MatchSummaryColumns'
 
 /**
  * Admin tab for matches: import a match by Valve id and inspect its stats,
@@ -90,18 +91,7 @@ export function ManageMatchesTab() {
       <h3>Imported matches</h3>
       <AdminTable
         columns={[
-          {
-            header: 'Date',
-            render: (match: MatchSummary) => new Date(match.date_played).toLocaleString(),
-          },
-          {
-            header: 'Teams',
-            render: (match: MatchSummary) => `${match.team1_name} vs ${match.team2_name}`,
-          },
-          {
-            header: 'Valve id',
-            render: (match: MatchSummary) => match.valve_match_id ?? '—',
-          },
+          ...matchSummaryColumns,
           {
             header: '',
             render: (match: MatchSummary) => (

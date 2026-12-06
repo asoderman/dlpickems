@@ -3,11 +3,13 @@ import { AdminTabs, type AdminTab } from '../components/admin/AdminTabs'
 import { ManageMatchesTab } from '../components/admin/ManageMatchesTab'
 import { ManagePlayersTab } from '../components/admin/ManagePlayersTab'
 import { ManageTeamsTab } from '../components/admin/ManageTeamsTab'
+import { ManageTournamentsTab } from '../components/admin/ManageTournamentsTab'
 
 const TABS: AdminTab[] = [
   { id: 'players', label: 'Manage Players' },
   { id: 'teams', label: 'Manage Teams' },
   { id: 'matches', label: 'Manage Matches' },
+  { id: 'tournaments', label: 'Manage Tournaments' },
 ]
 
 export function AdminPage() {
@@ -20,6 +22,7 @@ export function AdminPage() {
       {activeTab === 'players' && <ManagePlayersTab />}
       {activeTab === 'teams' && <ManageTeamsTab />}
       {activeTab === 'matches' && <ManageMatchesTab />}
+      {activeTab === 'tournaments' && <ManageTournamentsTab />}
     </main>
   )
 }

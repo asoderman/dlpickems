@@ -77,6 +77,7 @@ export type Match = {
   team2_id: number
   team1_name: string
   team2_name: string
+  tournament_id: number | null
   player_stats: PlayerMatchStats[]
 }
 
@@ -86,9 +87,35 @@ export type MatchSummary = {
   date_played: string
   team1_name: string
   team2_name: string
+  tournament_id: number | null
 }
 
 export type MatchImport = {
   match_id: number
   refresh?: boolean
+}
+
+export type Region = 'NA' | 'EU' | 'OCE'
+
+export type TournamentCreate = {
+  name: string
+  region?: Region | null
+}
+
+export type TournamentPatch = {
+  name?: string
+  region?: Region | null
+}
+
+export type TournamentSummary = {
+  id: number
+  name: string
+  region: Region | null
+}
+
+export type Tournament = {
+  id: number
+  name: string
+  region: Region | null
+  matches: MatchSummary[]
 }

@@ -3,7 +3,8 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dl_fantasy.models import UserRole
+from dl_fantasy.models import Region, UserRole
+from dl_fantasy.models.match import Match as MatchModel
 
 
 class TeamCreate(BaseModel):
@@ -160,6 +161,19 @@ class MatchSummary(BaseModel):
     date_played: datetime
     team1_name: str
     team2_name: str
+    tournament_id: int | None
+
+    @classmethod
+    def from_match(cls, match: MatchModel) -> MatchSummary:
+        """Serialize an ORM Match (with ``team1``/``team2`` loaded) to a summary."""
+        return cls(
+            id=match.id,
+            valve_match_id=match.valve_match_id,
+            date_played=match.date_played,
+            team1_name=match.team1.name,
+            team2_name=match.team2.name,
+            tournament_id=match.tournament_id,
+        )
 
 
 class Match(BaseModel):
@@ -170,4 +184,42 @@ class Match(BaseModel):
     team2_id: int
     team1_name: str
     team2_name: str
+    tournament_id: int | None
     player_stats: list[PlayerMatchStats] = Field(default_factory=list)
+
+
+class TournamentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    region: Region | None = None
+
+
+class TournamentPatch(BaseModel):
+    """Editable tournament fields. All optional: only provided fields change.
+
+    ``region`` accepts ``null`` to clear the value; omitted fields are left
+    untouched by the router (``model_fields_set``).
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=32)
+    region: Region | None = None
+
+
+class TournamentAddMatch(BaseModel):
+    match_id: int
+
+
+class TournamentSummary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    region: Region | None
+
+
+class Tournament(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    region: Region | None
+    matches: list[MatchSummary] = Field(default_factory=list)

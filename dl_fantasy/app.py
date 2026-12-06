@@ -5,7 +5,15 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
 from dl_fantasy.db import create_tables
-from dl_fantasy.routers import draft, matches, players, teams, user_teams, users
+from dl_fantasy.routers import (
+    draft,
+    matches,
+    players,
+    teams,
+    tournaments,
+    user_teams,
+    users,
+)
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
@@ -21,6 +29,7 @@ app.include_router(draft.router)
 app.include_router(teams.router)
 app.include_router(players.router)
 app.include_router(matches.router)
+app.include_router(tournaments.router)
 app.include_router(users.router)
 app.include_router(user_teams.router)
 

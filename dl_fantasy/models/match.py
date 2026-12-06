@@ -11,6 +11,7 @@ from dl_fantasy.base import Base
 if TYPE_CHECKING:
     from dl_fantasy.models.player_match_stats import PlayerMatchStats
     from dl_fantasy.models.team import Team
+    from dl_fantasy.models.tournament import Tournament
 
 
 class Match(Base):
@@ -37,6 +38,15 @@ class Match(Base):
     team2_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"))
     team1: Mapped[Team] = relationship(foreign_keys=[team1_id], passive_deletes=True)
     team2: Mapped[Team] = relationship(foreign_keys=[team2_id], passive_deletes=True)
+
+    # A match belongs to at most one tournament. Deleting a tournament keeps the
+    # imported match around and merely unassigns it (SET NULL).
+    tournament_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tournaments.id", ondelete="SET NULL"), nullable=True
+    )
+    tournament: Mapped[Tournament | None] = relationship(
+        back_populates="matches", passive_deletes=True
+    )
 
     player_match_stats: Mapped[list[PlayerMatchStats]] = relationship(
         back_populates="match", passive_deletes=True

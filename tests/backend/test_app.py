@@ -18,7 +18,9 @@ from dl_fantasy.models import (
     Match,
     Player,
     PlayerMatchStats,
+    Region,
     Team,
+    Tournament,
     User,
     UserRole,
     UserTeam,
@@ -1321,3 +1323,284 @@ def test_get_match_not_found(client: TestClient):
     response = client.get("/matches/999")
 
     assert response.status_code == 404
+
+
+# --- Tournaments ---
+
+
+def _import_fixture_match(
+    client: TestClient, monkeypatch, tmp_path
+) -> schemas.MatchSummary:
+    """Import the shared deadlock fixture so a real (team-linked) match exists."""
+    _create_rostered_players(client)
+    monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
+    (tmp_path / "149431448.json").write_text(
+        json.dumps(_deadlock_match_fixture()), encoding="utf-8"
+    )
+    _ = client.post("/matches/import", json={"match_id": 149431448})
+    listing = client.get("/matches")
+    return TypeAdapter(list[schemas.MatchSummary]).validate_python(listing.json())[0]
+
+
+def test_create_tournament_default_region(client: TestClient):
+    response = client.post("/tournaments", json={"name": "NA Qualifiers"})
+
+    assert response.status_code == 201
+    tournament = schemas.Tournament.model_validate(response.json())
+    assert tournament.id == 1
+    assert tournament.name == "NA Qualifiers"
+    assert tournament.region is None
+    assert tournament.matches == []
+
+
+def test_create_tournament_with_region(client: TestClient):
+    response = client.post("/tournaments", json={"name": "EU Masters", "region": "EU"})
+
+    assert response.status_code == 201
+    tournament = schemas.Tournament.model_validate(response.json())
+    assert tournament.region == Region.EU
+
+
+def test_list_tournaments(client: TestClient):
+    _ = client.post("/tournaments", json={"name": "NA Qualifiers"})
+    _ = client.post("/tournaments", json={"name": "EU Masters", "region": "OCE"})
+
+    listing = TypeAdapter(list[schemas.TournamentSummary]).validate_python(
+        client.get("/tournaments").json()
+    )
+
+    assert [(t.name, t.region) for t in listing] == [
+        ("NA Qualifiers", None),
+        ("EU Masters", Region.OCE),
+    ]
+
+
+def test_duplicate_tournament_name_conflict(client: TestClient):
+    first = client.post("/tournaments", json={"name": "NA Qualifiers"})
+    assert first.status_code == 201
+
+    duplicate = client.post("/tournaments", json={"name": "NA Qualifiers"})
+
+    assert duplicate.status_code == 409
+
+
+def test_create_tournament_invalid_region(client: TestClient):
+    response = client.post("/tournaments", json={"name": "Bad Region", "region": "SA"})
+
+    assert response.status_code == 422
+
+
+def test_get_tournament_not_found(client: TestClient):
+    response = client.get("/tournaments/999")
+
+    assert response.status_code == 404
+
+
+def test_patch_tournament_rename_and_region(client: TestClient):
+    tournament = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+
+    response = client.patch(
+        f"/tournaments/{tournament.id}",
+        json={"name": "NA Playoffs", "region": "NA"},
+    )
+
+    assert response.status_code == 200
+    updated = schemas.Tournament.model_validate(response.json())
+    assert updated.name == "NA Playoffs"
+    assert updated.region == Region.NA
+
+
+def test_patch_tournament_clears_region(client: TestClient):
+    tournament = schemas.Tournament.model_validate(
+        client.post(
+            "/tournaments", json={"name": "NA Qualifiers", "region": "NA"}
+        ).json()
+    )
+
+    response = client.patch(f"/tournaments/{tournament.id}", json={"region": None})
+
+    assert response.status_code == 200
+    assert schemas.Tournament.model_validate(response.json()).region is None
+
+
+def test_patch_tournament_duplicate_name_conflict(client: TestClient):
+    _ = client.post("/tournaments", json={"name": "NA Qualifiers"})
+    other = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "EU Masters"}).json()
+    )
+
+    response = client.patch(f"/tournaments/{other.id}", json={"name": "NA Qualifiers"})
+
+    assert response.status_code == 409
+
+
+def test_patch_tournament_not_found(client: TestClient):
+    response = client.patch("/tournaments/999", json={"name": "EU Masters"})
+
+    assert response.status_code == 404
+
+
+def test_add_match_to_tournament(client: TestClient, monkeypatch, tmp_path):
+    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    tournament = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+
+    response = client.post(
+        f"/tournaments/{tournament.id}/matches", json={"match_id": match.id}
+    )
+
+    assert response.status_code == 200
+    tournament = schemas.Tournament.model_validate(response.json())
+    assert [m.id for m in tournament.matches] == [match.id]
+    assert tournament.matches[0].team1_name == "Buff Enjoyers"
+
+    # The match list now reports the tournament assignment.
+    listing = TypeAdapter(list[schemas.MatchSummary]).validate_python(
+        client.get("/matches").json()
+    )
+    assert listing[0].tournament_id == tournament.id
+
+
+def test_add_match_twice_conflict(client: TestClient, monkeypatch, tmp_path):
+    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    tournament = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+    _ = client.post(
+        f"/tournaments/{tournament.id}/matches", json={"match_id": match.id}
+    )
+
+    response = client.post(
+        f"/tournaments/{tournament.id}/matches", json={"match_id": match.id}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Match already belongs to a tournament"
+
+
+def test_add_match_already_in_other_tournament_conflict(
+    client: TestClient, monkeypatch, tmp_path
+):
+    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    first = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+    second = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "EU Masters"}).json()
+    )
+    _ = client.post(f"/tournaments/{first.id}/matches", json={"match_id": match.id})
+
+    response = client.post(
+        f"/tournaments/{second.id}/matches", json={"match_id": match.id}
+    )
+
+    assert response.status_code == 409
+
+
+def test_add_match_to_missing_tournament(client: TestClient, monkeypatch, tmp_path):
+    match = _import_fixture_match(client, monkeypatch, tmp_path)
+
+    response = client.post("/tournaments/999/matches", json={"match_id": match.id})
+
+    assert response.status_code == 404
+
+
+def test_add_missing_match_to_tournament(client: TestClient):
+    tournament = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+
+    response = client.post(
+        f"/tournaments/{tournament.id}/matches", json={"match_id": 999}
+    )
+
+    assert response.status_code == 404
+
+
+def test_remove_match_from_tournament(client: TestClient, monkeypatch, tmp_path):
+    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    tournament = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+    _ = client.post(
+        f"/tournaments/{tournament.id}/matches", json={"match_id": match.id}
+    )
+
+    response = client.delete(f"/tournaments/{tournament.id}/matches/{match.id}")
+
+    assert response.status_code == 200
+    tournament = schemas.Tournament.model_validate(response.json())
+    assert tournament.matches == []
+
+    listing = TypeAdapter(list[schemas.MatchSummary]).validate_python(
+        client.get("/matches").json()
+    )
+    assert listing[0].tournament_id is None
+
+
+def test_remove_match_not_in_tournament_returns_404(
+    client: TestClient, monkeypatch, tmp_path
+):
+    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    tournament = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+
+    response = client.delete(f"/tournaments/{tournament.id}/matches/{match.id}")
+
+    assert response.status_code == 404
+
+
+def test_remove_match_from_missing_tournament_returns_404(
+    client: TestClient, monkeypatch, tmp_path
+):
+    match = _import_fixture_match(client, monkeypatch, tmp_path)
+
+    response = client.delete(f"/tournaments/999/matches/{match.id}")
+
+    assert response.status_code == 404
+
+
+def test_match_belongs_to_tournament(db: Session):
+    tournament = Tournament(name="NA Qualifiers", region=Region.EU)
+    team_a = Team(name="Buff Enjoyers")
+    team_b = Team(name="AUSKR")
+    match = Match(
+        date_played=datetime(2025, 1, 15, 20, 30, tzinfo=UTC),
+        team1=team_a,
+        team2=team_b,
+        tournament=tournament,
+    )
+    db.add_all([tournament, team_a, team_b, match])
+    db.commit()
+
+    match = db.scalar(select(Match).where(Match.id == match.id))
+    assert match is not None
+    assert match.tournament is not None
+    assert match.tournament.name == "NA Qualifiers"
+    assert match in match.tournament.matches
+
+
+def test_delete_tournament_leaves_matches_unassigned(db: Session):
+    tournament = Tournament(name="NA Qualifiers")
+    team_a = Team(name="Buff Enjoyers")
+    team_b = Team(name="AUSKR")
+    match = Match(
+        date_played=datetime(2025, 1, 15, 20, 30, tzinfo=UTC),
+        team1=team_a,
+        team2=team_b,
+        tournament=tournament,
+    )
+    db.add_all([tournament, team_a, team_b, match])
+    db.commit()
+    match_id = match.id
+
+    db.delete(tournament)
+    db.commit()
+
+    match = db.get(Match, match_id)
+    assert match is not None
+    assert match.tournament_id is None

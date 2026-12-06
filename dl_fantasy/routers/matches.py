@@ -57,6 +57,7 @@ def _to_match_response(match: Match) -> schemas.Match:
         team2_id=match.team2_id,
         team1_name=match.team1.name,
         team2_name=match.team2.name,
+        tournament_id=match.tournament_id,
         player_stats=player_stats,
     )
 
@@ -97,16 +98,7 @@ def list_matches(db: DbSession) -> list[schemas.MatchSummary]:
         .options(selectinload(Match.team1), selectinload(Match.team2))
         .order_by(Match.date_played.desc(), Match.id.desc())
     )
-    return [
-        schemas.MatchSummary(
-            id=match.id,
-            valve_match_id=match.valve_match_id,
-            date_played=match.date_played,
-            team1_name=match.team1.name,
-            team2_name=match.team2.name,
-        )
-        for match in matches
-    ]
+    return [schemas.MatchSummary.from_match(match) for match in matches]
 
 
 @router.get("/{match_id}", response_model=schemas.Match)
