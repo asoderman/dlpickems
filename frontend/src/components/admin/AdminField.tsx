@@ -4,6 +4,7 @@ type AdminFieldProps = {
   onChange: (value: string) => void
   type?: string
   placeholder?: string
+  maxLength?: number
 }
 
 /** A labelled text/number input used across admin forms. */
@@ -13,6 +14,7 @@ export function AdminField({
   onChange,
   type = 'text',
   placeholder,
+  maxLength,
 }: AdminFieldProps) {
   return (
     <label className="admin-field">
@@ -21,6 +23,7 @@ export function AdminField({
         type={type}
         value={value}
         placeholder={placeholder}
+        maxLength={maxLength}
         onChange={(e) => onChange(e.target.value)}
       />
     </label>

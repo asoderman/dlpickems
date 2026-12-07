@@ -30,7 +30,7 @@ class Tournament(Base):
     __tablename__: str = "tournaments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
     region: Mapped[Region | None] = mapped_column(
         Enum(Region, values_callable=enum_values), nullable=True
     )

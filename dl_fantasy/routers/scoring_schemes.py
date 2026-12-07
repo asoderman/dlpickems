@@ -1,0 +1,130 @@
+"""Admin CRUD for scoring schemes (how much each stat is worth)."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from dl_fantasy import schemas
+from dl_fantasy.db import get_db
+from dl_fantasy.models import DEFAULT_SCHEME_POINTS, ScoringScheme, Stat
+from dl_fantasy.routers._checks import ensure_unique_name
+
+router = APIRouter(prefix="/scoring-schemes", tags=["scoring-schemes"])
+
+DbSession = Annotated[Session, Depends(get_db)]
+
+
+def _points_from_model(scheme: ScoringScheme) -> dict[Stat, int]:
+    """Convert the model's string-keyed points JSON back to Stat keys."""
+    return {Stat(key): value for key, value in scheme.points.items()}
+
+
+def _points_to_json(points: dict[Stat, int]) -> dict[str, int]:
+    return {stat.value: value for stat, value in points.items()}
+
+
+def _to_scheme_response(scheme: ScoringScheme) -> schemas.ScoringSchemeSummary:
+    return schemas.ScoringSchemeSummary(
+        id=scheme.id,
+        name=scheme.name,
+        points=_points_from_model(scheme),
+        is_default=scheme.is_default,
+    )
+
+
+def _unset_default(db: Session, keep_id: int | None = None) -> None:
+    """Make every scheme non-default except optionally ``keep_id``."""
+    stmt = update(ScoringScheme).values(is_default=False)
+    stmt = stmt.where(ScoringScheme.is_default.is_(True))
+    if keep_id is not None:
+        stmt = stmt.where(ScoringScheme.id != keep_id)
+    db.execute(stmt)
+
+
+@router.post(
+    "", response_model=schemas.ScoringSchemeSummary, status_code=status.HTTP_201_CREATED
+)
+def create_scheme(
+    payload: schemas.ScoringSchemeCreate, db: DbSession
+) -> schemas.ScoringSchemeSummary:
+    ensure_unique_name(db, ScoringScheme, payload.name, label="scheme")
+    scheme = ScoringScheme(
+        name=payload.name,
+        # A supplied points map is used as-is; otherwise start from the defaults.
+        points=_points_to_json(payload.points or dict(DEFAULT_SCHEME_POINTS)),
+        is_default=payload.is_default,
+    )
+    db.add(scheme)
+    db.flush()
+    if payload.is_default:
+        _unset_default(db, keep_id=scheme.id)
+    db.commit()
+    db.refresh(scheme)
+    return _to_scheme_response(scheme)
+
+
+@router.get("", response_model=list[schemas.ScoringSchemeSummary])
+def list_schemes(db: DbSession) -> list[schemas.ScoringSchemeSummary]:
+    return [
+        _to_scheme_response(s)
+        for s in db.scalars(select(ScoringScheme).order_by(ScoringScheme.id))
+    ]
+
+
+@router.get("/{scheme_id}", response_model=schemas.ScoringSchemeSummary)
+def get_scheme(scheme_id: int, db: DbSession) -> schemas.ScoringSchemeSummary:
+    scheme = db.get(ScoringScheme, scheme_id)
+    if scheme is None:
+        raise HTTPException(status_code=404, detail="Scoring scheme not found")
+    return _to_scheme_response(scheme)
+
+
+@router.patch("/{scheme_id}", response_model=schemas.ScoringSchemeSummary)
+def update_scheme(
+    scheme_id: int, payload: schemas.ScoringSchemePatch, db: DbSession
+) -> schemas.ScoringSchemeSummary:
+    scheme = db.get(ScoringScheme, scheme_id)
+    if scheme is None:
+        raise HTTPException(status_code=404, detail="Scoring scheme not found")
+
+    fields = payload.model_fields_set
+    if "name" in fields and payload.name is not None:
+        ensure_unique_name(
+            db, ScoringScheme, payload.name, label="scheme", exclude_id=scheme.id
+        )
+        scheme.name = payload.name
+    if "points" in fields and payload.points is not None:
+        scheme.points = _points_to_json(payload.points)
+    if "is_default" in fields and payload.is_default is not None:
+        scheme.is_default = payload.is_default
+        if payload.is_default:
+            _unset_default(db, keep_id=scheme.id)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        # Re-raise unexpected constraint failures (name uniqueness is checked
+        # above); make-default logic is enforced in code.
+        db.rollback()
+        raise
+    db.refresh(scheme)
+    return _to_scheme_response(scheme)
+
+
+@router.delete("/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_scheme(scheme_id: int, db: DbSession) -> None:
+    scheme = db.get(ScoringScheme, scheme_id)
+    if scheme is None:
+        raise HTTPException(status_code=404, detail="Scoring scheme not found")
+    try:
+        db.delete(scheme)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Scheme is in use by saved scores and cannot be deleted",
+        ) from None

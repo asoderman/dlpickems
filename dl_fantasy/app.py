@@ -4,16 +4,20 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
-from dl_fantasy.db import create_tables
+from dl_fantasy.db import SessionLocal, create_tables
 from dl_fantasy.routers import (
     draft,
+    items,
     matches,
     players,
+    scores,
+    scoring_schemes,
     teams,
     tournaments,
     user_teams,
     users,
 )
+from dl_fantasy.services import seed
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
@@ -21,6 +25,10 @@ FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     create_tables()
+    # Make sure a default scheme and the seed items always exist so draft offers
+    # and scoring work out of the box; idempotent and non-overwriting.
+    with SessionLocal() as db:
+        seed.seed_default_scoring(db)
     yield
 
 
@@ -32,6 +40,9 @@ app.include_router(matches.router)
 app.include_router(tournaments.router)
 app.include_router(users.router)
 app.include_router(user_teams.router)
+app.include_router(scoring_schemes.router)
+app.include_router(items.router)
+app.include_router(scores.router)
 
 
 @app.get("/{full_path:path}", include_in_schema=False, response_model=None)

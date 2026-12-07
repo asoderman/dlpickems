@@ -24,12 +24,14 @@ class PlayerMatchStats(Base):
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"))
 
     # Per-player match stats, populated from deadlock-api.com until we switch to
-    # parsing demos. `healing` maps to the API's `player_healing` final stat.
+    # parsing demos. `healing` maps to the API's `player_healing` final stat and
+    # `net_worth` to its `net_worth` final stat.
     kills: Mapped[int] = mapped_column(default=0)
     deaths: Mapped[int] = mapped_column(default=0)
     assists: Mapped[int] = mapped_column(default=0)
     player_damage: Mapped[int] = mapped_column(default=0)
     healing: Mapped[int] = mapped_column(default=0)
+    net_worth: Mapped[int] = mapped_column(default=0)
 
     player: Mapped[Player] = relationship(
         back_populates="player_match_stats", passive_deletes=True
@@ -44,5 +46,5 @@ class PlayerMatchStats(Base):
             f"PlayerMatchStats(id={self.id!r}, player_id={self.player_id!r}, "
             f"match_id={self.match_id!r}, kills={self.kills!r}, deaths={self.deaths!r}, "
             f"assists={self.assists!r}, player_damage={self.player_damage!r}, "
-            f"healing={self.healing!r})"
+            f"healing={self.healing!r}, net_worth={self.net_worth!r})"
         )

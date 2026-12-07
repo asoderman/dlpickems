@@ -25,6 +25,19 @@ The data layer of the application.
   of Players the user picks. This has nothing to do with a real Team — it's
   just the user's own selection, and a Player can be picked into several of
   them.
+- **UserTeamPlayer** (`user_team.py`) — the association object backing a
+  Player on a UserTeam. It owns the player's per-draft `items` (modifiers), so
+  a drafted player keeps whatever items they were offered and each team can
+  give the same Player a different loadout.
+- **ScoringScheme** (`scoring.py`) — an admin-defined set of point values per
+  Stat (kills/deaths/assists per unit; damage/healing/net worth per 1k). One
+  scheme is marked default.
+- **Item** / **ItemEffect** (`scoring.py`) — a scorable modifier with
+  admin-tunable :class:`ItemEffect` rows (a Stat plus a multiplier and/or
+  additive per-unit points, which may be negative, e.g. a per-death penalty).
+- **UserScore** (`scoring.py`) — a UserTeam's computed total plus an immutable
+  `breakdown` JSON snapshot for a (tournament, scoring scheme), produced by the
+  scoring engine. Admin *test* scores are never stored.
 
 ## How it fits together
 

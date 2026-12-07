@@ -26,18 +26,85 @@ export type TeamPatch = {
   name: string
 }
 
+export type StatEffect = {
+  stat: string
+  multiplier: number
+  add_points: number
+}
+
+export type Item = {
+  id: number
+  name: string
+  description: string
+  effects: StatEffect[]
+}
+
+export type ItemCreate = {
+  name: string
+  description?: string
+  effects?: StatEffect[]
+}
+
+export type StatKey =
+  | 'kills'
+  | 'deaths'
+  | 'assists'
+  | 'damage'
+  | 'healing'
+  | 'net_worth'
+
+export type ScoringScheme = {
+  id: number
+  name: string
+  points: Record<StatKey, number>
+  is_default: boolean
+}
+
+export type ScoringSchemeCreate = {
+  name: string
+  points?: Partial<Record<StatKey, number>>
+  is_default?: boolean
+}
+
+export type TestPlayer = {
+  player_id: number
+  item_ids: number[]
+}
+
+export type TestScoreRequest = {
+  scheme_id?: number | null
+  tournament_id?: number | null
+  match_ids?: number[]
+  players: TestPlayer[]
+}
+
+export type TestPlayerScore = {
+  player_id: number
+  player_name: string
+  items: string[]
+  stats: Record<string, number>
+  points: Record<string, number>
+  total: number
+}
+
+export type TestScoreResult = {
+  scheme_name: string
+  total: number
+  players: TestPlayerScore[]
+}
+
 export type DraftPlayer = {
   id: number
   name: string
   team_id: number | null
   price: number
-  modifiers: number[]
+  items: Item[]
 }
 
 export type DraftOffer = {
   id: number
   players: DraftPlayer[]
-  modifiers: number[]
+  items: Item[]
 }
 
 export type DraftAccept = {
@@ -67,6 +134,7 @@ export type PlayerMatchStats = {
   assists: number
   player_damage: number
   healing: number
+  net_worth: number
 }
 
 export type Match = {

@@ -7,11 +7,16 @@ from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import Player, User, UserTeam
+from dl_fantasy.models import Player, User, UserTeam, UserTeamPlayer
 
 router = APIRouter(prefix="/user-teams", tags=["user-teams"])
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+def _team_loading_options():
+    """Eager-load each roster row's player so ``players`` serializes O(1)."""
+    return [selectinload(UserTeam.roster).selectinload(UserTeamPlayer.player)]
 
 
 def _reload_user_team(db: Session, team_id: int) -> UserTeam:
@@ -19,7 +24,7 @@ def _reload_user_team(db: Session, team_id: int) -> UserTeam:
 
     Returns the team by id; the row is guaranteed to exist after a commit.
     """
-    return db.get(UserTeam, team_id, options=[selectinload(UserTeam.players)])
+    return db.get(UserTeam, team_id, options=_team_loading_options())
 
 
 @router.post("", response_model=schemas.UserTeam, status_code=status.HTTP_201_CREATED)
@@ -61,7 +66,7 @@ def get_user_team(user_team_id: int, db: DbSession) -> UserTeam:
     user_team = db.scalar(
         select(UserTeam)
         .where(UserTeam.id == user_team_id)
-        .options(selectinload(UserTeam.players))
+        .options(*_team_loading_options())
     )
     if user_team is None:
         raise HTTPException(
@@ -84,12 +89,12 @@ def add_player_to_user_team(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
         )
-    if player in user_team.players:
+    if any(row.player_id == player.id for row in user_team.roster):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Player is already in this user team",
         )
-    user_team.players.append(player)
+    user_team.roster.append(UserTeamPlayer(user_team=user_team, player=player))
     db.commit()
     return _reload_user_team(db, user_team_id)
 
@@ -108,11 +113,12 @@ def remove_player_from_user_team(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
         )
-    if player not in user_team.players:
+    row = next((row for row in user_team.roster if row.player_id == player.id), None)
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Player is not in this user team",
         )
-    user_team.players.remove(player)
+    user_team.roster.remove(row)
     db.commit()
     return _reload_user_team(db, user_team_id)

@@ -6,12 +6,18 @@ Usage:
 Reads the JSON produced by fetch_liquipedia.py (an array of team records):
 
     [
-      {"team": "Buff Enjoyers", "players": ["cosmetical", "Hoot", ...]},
-      {"team": "Cloud9", "players": ["...", "..."]}
+      {"team": "Buff Enjoyers", "players": [
+          {"name": "cosmetical", "account_id": null},
+          {"name": "Hoot", "account_id": 60791262}
+      ]},
+      {"team": "Cloud9", "players": [...]}
     ]
 
-For each record it upserts the team (get-or-create by unique name) and upserts
-each player linked to it. Re-runs are idempotent.
+Each player may be a plain name string (no account id) or an object with an
+optional ``account_id`` (a Steam id3 used to attribute match stats). For each
+record it upserts the team (get-or-create by unique name) and upserts each
+player linked to it, setting the account id when provided. Re-runs are
+idempotent.
 """
 
 from __future__ import annotations
@@ -31,6 +37,15 @@ DEFAULT_JSON = (
 )
 
 
+def _player_fields(entry: object) -> tuple[str, int | None]:
+    """Normalize a player entry: either a name string or a {name, account_id}."""
+    if isinstance(entry, str):
+        return entry, None
+    name = str(entry["name"])
+    account_id = entry.get("account_id")
+    return name, None if account_id is None else int(account_id)
+
+
 def upsert_team(session, name: str) -> Team:
     """Return the team with `name`, creating it if it does not exist."""
     team = session.scalar(select(Team).where(Team.name == name))
@@ -41,14 +56,16 @@ def upsert_team(session, name: str) -> Team:
     return team
 
 
-def upsert_player(session, name: str, team: Team) -> Player:
+def upsert_player(session, name: str, team: Team, account_id: int | None) -> Player:
     """Return the player with `name` on `team`, creating it if it does not exist."""
     player = session.scalar(
         select(Player).where(Player.name == name, Player.team_id == team.id)
     )
     if player is None:
-        player = Player(name=name, team_id=team.id)
+        player = Player(name=name, team_id=team.id, account_id=account_id)
         session.add(player)
+    elif account_id is not None and player.account_id != account_id:
+        player.account_id = account_id
     return player
 
 
@@ -64,8 +81,9 @@ def insert_records(json_path: Path) -> tuple[int, int]:
         for record in data:
             team = upsert_team(session, str(record["team"]))
             team_count += 1
-            for player_name in record.get("players", []):
-                upsert_player(session, str(player_name), team)
+            for player_entry in record.get("players", []):
+                name, account_id = _player_fields(player_entry)
+                upsert_player(session, name, team, account_id)
                 player_count += 1
         session.commit()
     return team_count, player_count

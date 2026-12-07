@@ -1,9 +1,13 @@
 """Service for building and accepting draft offers.
 
-Offers (which players/prices a user is currently being offered) live in an
+Offers (which players/prices/items a user is currently being offered) live in an
 in-memory store for now, so they can be validated server-side when accepted.
 This is intended to be replaced by Redis later, so offer storage is kept
 behind the small :class:`OfferStore` abstraction.
+
+Offered players carry a random set of *items* (scoring modifiers). Those items
+are persisted onto the drafted player's roster row when the offer is accepted,
+so the drafted player keeps whatever items they were offered.
 """
 
 import random
@@ -15,13 +19,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.models import Player, User, UserTeam
+from dl_fantasy.models import Item, Player, User, UserTeam, UserTeamPlayer
 
 OFFER_SIZE = 6
 # Max players a user can have on their team. Hardcoded for now.
 MAX_TEAM_SIZE = 6
 # Predetermined placeholder prices (multiples of 800, max 6400).
 PRICES = [800, 1600, 3200, 6400]
+# How many items (0..2) each offered player is randomly assigned.
+MAX_ITEMS_PER_OFFER = 2
 
 DEFAULT_USERNAME = "draft_user"  # TEMP until auth
 DEFAULT_TEAM_NAME = "My Team"
@@ -38,7 +44,7 @@ class OfferStatus(StrEnum):
 class OfferPlayer:
     player_id: int
     price: int
-    modifiers: list[int] = field(default_factory=list)
+    items: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -102,15 +108,29 @@ def get_or_create_default_team(db: Session, user: User) -> UserTeam:
     return team
 
 
+def _random_items(item_pool: list[Item]) -> list[int]:
+    """Pick 0..MAX_ITEMS_PER_OFFER random distinct item ids from the pool."""
+    if not item_pool:
+        return []
+    count_ = random.randint(0, min(MAX_ITEMS_PER_OFFER, len(item_pool)))
+    return [item.id for item in random.sample(item_pool, count_)]
+
+
 def create_offer(db: Session, user_id: int) -> Offer:
-    """Build a fresh offer of OFFER_SIZE random players with placeholder prices."""
+    """Build a fresh offer of OFFER_SIZE random players, each with random items."""
     players = list(db.scalars(select(Player).order_by(func.random()).limit(OFFER_SIZE)))
+    item_pool = list(db.scalars(select(Item).order_by(Item.id)))
     offer = Offer(
         id=next(_offer_ids),
         user_id=user_id,
         status=OfferStatus.ACTIVE,
         players=[
-            OfferPlayer(player_id=p.id, price=random.choice(PRICES)) for p in players
+            OfferPlayer(
+                player_id=p.id,
+                price=random.choice(PRICES),
+                items=_random_items(item_pool),
+            )
+            for p in players
         ],
     )
     offer_store.set_active(offer)
@@ -128,13 +148,17 @@ def get_active_offer(db: Session, user_id: int) -> Offer:
 def accept_offer(db: Session, user_id: int, offer_id: int, player_id: int) -> Offer:
     """Validate and accept an offer, returning the user's next offer.
 
-    The selected player is added to the default user team, the current offer
-    is consumed, and a fresh offer is generated.
+    The selected player is added to the default user team along with the items
+    they were offered, the current offer is consumed, and a fresh offer is
+    generated.
     """
     offer = offer_store.get_active(user_id)
     if offer is None or offer.id != offer_id:
         raise DraftOfferError("Offer not found or no longer active")
-    if not any(op.player_id == player_id for op in offer.players):
+    offered_player = next(
+        (op for op in offer.players if op.player_id == player_id), None
+    )
+    if offered_player is None:
         raise DraftOfferError("Player is not part of this offer")
 
     user = db.get(User, user_id)
@@ -145,32 +169,52 @@ def accept_offer(db: Session, user_id: int, offer_id: int, player_id: int) -> Of
         raise DraftOfferError("Player not found")
 
     team = get_or_create_default_team(db, user)
-    if len(team.players) >= MAX_TEAM_SIZE:
+    if len(team.roster) >= MAX_TEAM_SIZE:
         raise DraftOfferError("Team is already full")
-    if player not in team.players:
-        team.players.append(player)
-        db.commit()
+    if any(rp.player_id == player.id for rp in team.roster):
+        raise DraftOfferError("Player is already on this team")
+
+    items = (
+        list(db.scalars(select(Item).where(Item.id.in_(offered_player.items))))
+        if offered_player.items
+        else []
+    )
+    db.add(UserTeamPlayer(user_team=team, player=player, items=items))
+    db.commit()
 
     offer.status = OfferStatus.ACCEPTED
     return create_offer(db, user_id)
 
 
+def _items_by_id(db: Session, item_ids: list[int]) -> dict[int, Item]:
+    return {
+        item.id: item
+        for item in db.scalars(select(Item).where(Item.id.in_(set(item_ids))))
+    }
+
+
 def players_in_offer(db: Session, offer: Offer) -> list[schemas.DraftPlayer]:
     player_ids = [op.player_id for op in offer.players]
-    by_id = {
+    players_by_id = {
         player.id: player
         for player in db.scalars(select(Player).where(Player.id.in_(player_ids)))
     }
+    all_item_ids = {item_id for op in offer.players for item_id in op.items}
+    items_by_id = _items_by_id(db, list(all_item_ids))
     return [
         schemas.DraftPlayer(
             id=op.player_id,
-            name=by_id[op.player_id].name,
-            team_id=by_id[op.player_id].team_id,
+            name=players_by_id[op.player_id].name,
+            team_id=players_by_id[op.player_id].team_id,
             price=op.price,
-            modifiers=op.modifiers,
+            items=[
+                schemas.Item.model_validate(items_by_id[item_id])
+                for item_id in op.items
+                if item_id in items_by_id
+            ],
         )
         for op in offer.players
-        if op.player_id in by_id
+        if op.player_id in players_by_id
     ]
 
 
@@ -178,7 +222,7 @@ def offer_to_schema(db: Session, offer: Offer) -> schemas.DraftOffer:
     return schemas.DraftOffer(
         id=offer.id,
         players=players_in_offer(db, offer),
-        modifiers=[],
+        items=[],
     )
 
 

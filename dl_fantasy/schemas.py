@@ -3,8 +3,61 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dl_fantasy.models import Region, UserRole
+from dl_fantasy.models import Region, Stat, UserRole
 from dl_fantasy.models.match import Match as MatchModel
+
+
+class StatEffect(BaseModel):
+    """One tunable effect an Item has on a single Stat."""
+
+    stat: Stat
+    multiplier: float
+    add_points: float
+
+
+class ItemSummary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+
+
+class Item(ItemSummary):
+    description: str = ""
+    effects: list[StatEffect] = Field(default_factory=list)
+
+
+class ItemCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    description: str = ""
+    effects: list[StatEffect] = Field(default_factory=list)
+
+
+class ItemPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    description: str | None = None
+    effects: list[StatEffect] | None = None
+
+
+class ScoringSchemeCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    points: dict[Stat, int] | None = None
+    is_default: bool = False
+
+
+class ScoringSchemePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    points: dict[Stat, int] | None = None
+    is_default: bool | None = None
+
+
+class ScoringSchemeSummary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    points: dict[Stat, int]
+    is_default: bool
 
 
 class TeamCreate(BaseModel):
@@ -74,15 +127,15 @@ class DraftPlayer(BaseModel):
     name: str
     team_id: int | None
     price: int
-    # TODO: modifiers are not implemented yet.
-    modifiers: list[int] = Field(default_factory=list)
+    # Items offered alongside this player; they persist once drafted.
+    items: list[Item] = Field(default_factory=list)
 
 
 class DraftOffer(BaseModel):
     id: int
     players: list[DraftPlayer] = Field(default_factory=list)
-    # Offer-level modifiers; not implemented yet.
-    modifiers: list[int] = Field(default_factory=list)
+    # Offer-level items; not implemented yet.
+    items: list[Item] = Field(default_factory=list)
 
 
 class DraftAccept(BaseModel):
@@ -153,6 +206,7 @@ class PlayerMatchStats(BaseModel):
     assists: int
     player_damage: int
     healing: int
+    net_worth: int
 
 
 class MatchSummary(BaseModel):
@@ -189,7 +243,7 @@ class Match(BaseModel):
 
 
 class TournamentCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=128)
     region: Region | None = None
 
 
@@ -200,7 +254,7 @@ class TournamentPatch(BaseModel):
     untouched by the router (``model_fields_set``).
     """
 
-    name: str | None = Field(default=None, min_length=1, max_length=32)
+    name: str | None = Field(default=None, min_length=1, max_length=128)
     region: Region | None = None
 
 
@@ -223,3 +277,49 @@ class Tournament(BaseModel):
     name: str
     region: Region | None
     matches: list[MatchSummary] = Field(default_factory=list)
+
+
+class TestPlayer(BaseModel):
+    """A throwaway player (and their items) in an admin test lineup."""
+
+    player_id: int
+    item_ids: list[int] = Field(default_factory=list)
+
+
+class TournamentScoreRequest(BaseModel):
+    """Trigger persisted scoring of all user teams for a tournament."""
+
+    scheme_id: int | None = None  # falls back to the default scheme
+
+
+class TestScoreRequest(BaseModel):
+    """Ephemeral scoring: pick a scheme, a set of matches (or tournament), and a
+    temporary lineup. Nothing here is persisted."""
+
+    scheme_id: int | None = None  # falls back to the default scheme
+    tournament_id: int | None = None
+    match_ids: list[int] = Field(default_factory=list)
+    players: list[TestPlayer] = Field(default_factory=list)
+
+
+class TestPlayerScore(BaseModel):
+    player_id: int
+    player_name: str
+    items: list[str] = Field(default_factory=list)
+    stats: dict[str, int] = Field(default_factory=dict)
+    points: dict[str, float] = Field(default_factory=dict)
+    total: float
+
+
+class TestScoreResult(BaseModel):
+    scheme_name: str
+    total: float
+    players: list[TestPlayerScore] = Field(default_factory=list)
+
+
+class UserScoreOut(BaseModel):
+    id: int
+    user_team_id: int
+    user_team_name: str
+    total: float
+    breakdown: dict = Field(default_factory=dict)

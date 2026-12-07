@@ -52,11 +52,9 @@ export function ManageMatchesTab() {
     { header: 'Kills', render: (stats: Match['player_stats'][number]) => stats.kills },
     { header: 'Deaths', render: (stats: Match['player_stats'][number]) => stats.deaths },
     { header: 'Assists', render: (stats: Match['player_stats'][number]) => stats.assists },
-    {
-      header: 'Player dmg',
-      render: (stats: Match['player_stats'][number]) => stats.player_damage,
-    },
+    { header: 'Player dmg', render: (stats: Match['player_stats'][number]) => stats.player_damage },
     { header: 'Healing', render: (stats: Match['player_stats'][number]) => stats.healing },
+    { header: 'Net worth', render: (stats: Match['player_stats'][number]) => stats.net_worth },
   ]
 
   return (

@@ -142,9 +142,9 @@ export function IndexPage() {
             <>
               <div>Price: {draftPlayer?.price ?? '—'}</div>
               <div>
-                Modifiers:{' '}
-                {draftPlayer !== undefined && draftPlayer.modifiers.length > 0
-                  ? draftPlayer.modifiers.join(', ')
+                Items:{' '}
+                {draftPlayer !== undefined && draftPlayer.items.length > 0
+                  ? draftPlayer.items.map((item) => item.name).join(', ')
                   : 'none'}
               </div>
             </>

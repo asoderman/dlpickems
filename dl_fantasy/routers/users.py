@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import User, UserTeam
+from dl_fantasy.models import User, UserTeam, UserTeamPlayer
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -45,7 +45,11 @@ def get_user(user_id: int, db: DbSession) -> User:
     user = db.scalar(
         select(User)
         .where(User.id == user_id)
-        .options(selectinload(User.user_teams).selectinload(UserTeam.players))
+        .options(
+            selectinload(User.user_teams)
+            .selectinload(UserTeam.roster)
+            .selectinload(UserTeamPlayer.player)
+        )
     )
     if user is None:
         raise HTTPException(

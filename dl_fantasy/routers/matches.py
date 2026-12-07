@@ -46,6 +46,7 @@ def _to_match_response(match: Match) -> schemas.Match:
             assists=stats.assists,
             player_damage=stats.player_damage,
             healing=stats.healing,
+            net_worth=stats.net_worth,
         )
         for stats in sorted(match.player_match_stats, key=lambda s: s.player_id)
     ]

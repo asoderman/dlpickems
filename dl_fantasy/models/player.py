@@ -10,7 +10,7 @@ from dl_fantasy.base import Base
 if TYPE_CHECKING:
     from dl_fantasy.models.player_match_stats import PlayerMatchStats
     from dl_fantasy.models.team import Team
-    from dl_fantasy.models.user_team import UserTeam
+    from dl_fantasy.models.user_team import UserTeam, UserTeamPlayer
 
 
 class Player(Base):
@@ -37,11 +37,21 @@ class Player(Base):
     player_match_stats: Mapped[list[PlayerMatchStats]] = relationship(
         back_populates="player", passive_deletes=True
     )
-    user_teams: Mapped[list[UserTeam]] = relationship(
-        secondary="user_team_players",
-        back_populates="players",
+    # The roster association objects (with their item loadouts) for this player.
+    user_team_players: Mapped[list[UserTeamPlayer]] = relationship(
+        back_populates="player",
         passive_deletes=True,
     )
+
+    @property
+    def user_teams(self) -> list[UserTeam]:
+        """Read-only view of the teams this player was drafted into.
+
+        ``user_team_players`` is the single canonical relationship over
+        ``user_team_players``; this property keeps the old ``user_teams`` name
+        without a second relationship over the same join table.
+        """
+        return [row.user_team for row in self.user_team_players]
 
     @override
     def __repr__(self) -> str:

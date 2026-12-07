@@ -191,7 +191,7 @@ export function ManageTournamentsTab() {
       {selected !== null && (
         <>
           <div className="admin-row">
-            <AdminField label="Name" value={name} onChange={setName} />
+            <AdminField label="Name" value={name} onChange={setName} maxLength={128} />
             <AdminSelect
               label="Region"
               value={region}
@@ -251,7 +251,7 @@ export function ManageTournamentsTab() {
 
       <h3>Create tournament</h3>
       <div className="admin-row">
-        <AdminField label="Name" value={createName} onChange={setCreateName} />
+        <AdminField label="Name" value={createName} onChange={setCreateName} maxLength={128} />
         <AdminSelect
           label="Region"
           value={createRegion}

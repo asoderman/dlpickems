@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import UserTeam
+from dl_fantasy.models import UserTeam, UserTeamPlayer
 from dl_fantasy.services import draft_service
 
 router = APIRouter(prefix="/draft", tags=["draft"])
@@ -50,7 +50,7 @@ def get_draft_team(db: DbSession) -> UserTeam:
         db.scalar(
             select(UserTeam)
             .where(UserTeam.id == team.id)
-            .options(selectinload(UserTeam.players))
+            .options(selectinload(UserTeam.roster).selectinload(UserTeamPlayer.player))
         )
         or team
     )

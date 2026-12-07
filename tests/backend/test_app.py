@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -15,18 +15,29 @@ from dl_fantasy.app import app
 from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
 from dl_fantasy.models import (
     Base,
+    Item,
+    ItemEffect,
     Match,
     Player,
     PlayerMatchStats,
     Region,
+    ScoringScheme,
+    Stat,
     Team,
     Tournament,
     User,
     UserRole,
     UserTeam,
+    UserTeamPlayer,
 )
-from dl_fantasy.services import deadlock_api, steam_ids
-from dl_fantasy.services.draft_service import offer_store
+from dl_fantasy.services import deadlock_api, scoring, seed, steam_ids
+from dl_fantasy.services.draft_service import (
+    Offer,
+    OfferPlayer,
+    OfferStatus,
+    accept_offer,
+    offer_store,
+)
 
 engine = create_engine(
     "sqlite://",
@@ -358,7 +369,9 @@ def test_user_team_players_relationship(db: Session):
     db.add_all([user, player_a, player_b, user_team])
     db.commit()
 
-    user_team.players.extend([player_a, player_b])
+    user_team.roster.extend(
+        [UserTeamPlayer(player=player_a), UserTeamPlayer(player=player_b)]
+    )
     db.commit()
 
     user_team = db.scalar(select(UserTeam).where(UserTeam.name == "30 minute egg"))
@@ -599,7 +612,7 @@ def test_delete_player_cascades_stats_and_rosters(db: Session):
     )
     db.add_all([user, user_team, player, match])
     db.commit()
-    user_team.players.append(player)
+    user_team.roster.append(UserTeamPlayer(player=player))
     db.add(PlayerMatchStats(player=player, match=match))
     db.commit()
 
@@ -618,7 +631,7 @@ def test_delete_user_team_removes_roster_links(db: Session):
     player = Player(name="Zergyy")
     db.add_all([user, user_team, player])
     db.commit()
-    user_team.players.append(player)
+    user_team.roster.append(UserTeamPlayer(player=player))
     db.commit()
 
     db.delete(user_team)
@@ -647,9 +660,9 @@ def test_draft_offer_returns_six_priced_players(client: TestClient):
     offer = schemas.DraftOffer.model_validate(response.json())
     assert len(offer.players) == 6
     assert len({player.id for player in offer.players}) == 6
-    assert offer.modifiers == []
+    assert offer.items == []
     for player in offer.players:
-        assert player.modifiers == []
+        assert player.items == []
         assert player.team_id is None
         assert player.price in [800, 1600, 3200, 6400]
 
@@ -859,6 +872,52 @@ def _create_rostered_players(client: TestClient) -> None:
     _ = client.patch(f"/players/{player_b.id}", json={"account_id": 9002})
 
 
+def _single_match_fixture(
+    match_id: int = 147812257,
+    start_time: int = 1796269573,
+    players: list[dict] | None = None,
+) -> dict:
+    """A lean single-match endpoint response (nested under ``match_info``).
+
+    Heavy stats (player_damage/player_healing) come from the last entry of the
+    per-time-bucket ``stats`` array; net_worth sits at the player top level.
+    """
+    return {
+        "match_info": {
+            "match_id": match_id,
+            "start_time": start_time,
+            "winning_team": 0,
+            "players": players
+            or [
+                {
+                    "account_id": 9001,
+                    "player_slot": 0,
+                    "team": 0,
+                    "kills": 2,
+                    "deaths": 9,
+                    "assists": 8,
+                    "net_worth": 32042,
+                    "stats": [
+                        {"player_damage": 100, "player_healing": 50},
+                        {"player_damage": 12612, "player_healing": 4702},
+                    ],
+                },
+                {
+                    "account_id": 9002,
+                    "player_slot": 6,
+                    "team": 1,
+                    "kills": 3,
+                    "deaths": 7,
+                    "assists": 22,
+                    "net_worth": 50000,
+                    "stats": [{"player_damage": 28554, "player_healing": 18721}],
+                },
+            ],
+        },
+        "banned_hero_ids": [],
+    }
+
+
 def test_extract_player_stats_from_fixture():
     stats = deadlock_api.extract_player_stats(_deadlock_match_fixture())
 
@@ -868,6 +927,7 @@ def test_extract_player_stats_from_fixture():
         "assists": 13,
         "player_damage": 48717,
         "healing": 8355,
+        "net_worth": 0,
     }
     assert stats[9002] == {
         "kills": 3,
@@ -875,7 +935,80 @@ def test_extract_player_stats_from_fixture():
         "assists": 22,
         "player_damage": 28554,
         "healing": 18721,
+        "net_worth": 0,
     }
+
+
+def test_extract_player_stats_from_single_endpoint_shape():
+    """Heavy stats come from stats[-1]; net_worth is a top-level field."""
+    stats = deadlock_api.extract_player_stats(_single_match_fixture())
+
+    assert stats[9001] == {
+        "kills": 2,
+        "deaths": 9,
+        "assists": 8,
+        "player_damage": 12612,
+        "healing": 4702,
+        "net_worth": 32042,
+    }
+    assert stats[9002]["player_damage"] == 28554
+    assert stats[9002]["healing"] == 18721
+    assert stats[9002]["net_worth"] == 50000
+
+
+def test_import_match_from_single_endpoint_shape(client, monkeypatch, tmp_path):
+    _create_rostered_players(client)
+    monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
+    (tmp_path / "147812257.json").write_text(
+        json.dumps(_single_match_fixture()), encoding="utf-8"
+    )
+
+    response = client.post("/matches/import", json={"match_id": 147812257})
+
+    assert response.status_code == 200
+    match = schemas.Match.model_validate(response.json())
+    zergyy = next(s for s in match.player_stats if s.player_name == "Zergyy")
+    assert (zergyy.kills, zergyy.deaths, zergyy.assists) == (2, 9, 8)
+    assert zergyy.player_damage == 12612
+    assert zergyy.healing == 4702
+    assert zergyy.net_worth == 32042
+
+
+def test_fetch_match_metadata_disables_steam_then_falls_back(monkeypatch):
+    """Cache-first: request disable_steam=true; on empty players retry live."""
+    calls: list[dict] = []
+
+    class FakeResponse:
+        def __init__(self, data):
+            self._data = data
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._data
+
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> bool:
+            return False
+
+        def get(self, url, params=None):
+            calls.append(params)
+            if (params or {}).get("disable_steam") == "true":
+                return FakeResponse({"match_info": {"players": []}})
+            return FakeResponse(
+                {"match_info": {"players": [{"account_id": 1, "team": 0}]}}
+            )
+
+    monkeypatch.setattr(deadlock_api.httpx2, "Client", lambda *a, **k: FakeClient())
+
+    data = deadlock_api.fetch_match_metadata(147812257)
+
+    assert [c["disable_steam"] for c in calls] == ["true", "false"]
+    assert len(deadlock_api._players(data)) == 1
 
 
 def test_parse_start_time_accepts_timestamp_and_string():
@@ -1361,6 +1494,15 @@ def test_create_tournament_with_region(client: TestClient):
     assert tournament.region == Region.EU
 
 
+def test_create_tournament_long_name(client: TestClient):
+    name = "Deadlock Night Shift #67 - North America"
+    assert len(name) > 32
+    response = client.post("/tournaments", json={"name": name, "region": "NA"})
+
+    assert response.status_code == 201
+    assert schemas.Tournament.model_validate(response.json()).name == name
+
+
 def test_list_tournaments(client: TestClient):
     _ = client.post("/tournaments", json={"name": "NA Qualifiers"})
     _ = client.post("/tournaments", json={"name": "EU Masters", "region": "OCE"})
@@ -1604,3 +1746,269 @@ def test_delete_tournament_leaves_matches_unassigned(db: Session):
     match = db.get(Match, match_id)
     assert match is not None
     assert match.tournament_id is None
+
+
+# --- Scoring engine ---
+
+
+def test_units_for_heavy_and_light():
+    assert scoring.units_for(Stat.KILLS, 900) == 900
+    assert scoring.units_for(Stat.DAMAGE, 2500) == 2.5
+    assert scoring.units_for(Stat.HEALING, 8355) == 8.355
+    assert scoring.units_for(Stat.NET_WORTH, 1000) == 1.0
+
+
+def test_resolve_modifiers_combine():
+    item = Item(
+        name="Glass Cannon",
+        effects=[
+            ItemEffect(stat=Stat.DAMAGE, multiplier=1.25, add_points=0.0),
+            ItemEffect(stat=Stat.DEATHS, multiplier=1.0, add_points=-1.0),
+        ],
+    )
+    mods = scoring.resolve_modifiers([item])
+    assert mods[Stat.DAMAGE] == (1.25, 0.0)
+    assert mods[Stat.DEATHS] == (1.0, -1.0)
+
+
+def test_per_stat_points_with_item():
+    scheme = ScoringScheme(
+        name="Default",
+        points={
+            Stat.KILLS.value: 3,
+            Stat.DEATHS.value: 0,
+            Stat.ASSISTS.value: 1,
+            Stat.DAMAGE.value: 1,
+            Stat.HEALING.value: 1,
+            Stat.NET_WORTH.value: 0,
+        },
+    )
+    item = Item(
+        name="Glass Cannon",
+        effects=[
+            ItemEffect(stat=Stat.DAMAGE, multiplier=1.25, add_points=0.0),
+            ItemEffect(stat=Stat.DEATHS, multiplier=1.0, add_points=-1.0),
+        ],
+    )
+    raw = {stat.value: 0 for stat in Stat}
+    raw[Stat.KILLS.value] = 3
+    raw[Stat.DEATHS.value] = 2
+    raw[Stat.DAMAGE.value] = 2000
+    points = scoring.per_stat_points(raw, scheme, scoring.resolve_modifiers([item]))
+
+    assert points[Stat.KILLS.value] == 9.0
+    # deaths: 2 units * (0 * 1 + (-1)) = -2
+    assert points[Stat.DEATHS.value] == -2.0
+    # damage: 2 units * (1 * 1.25 + 0) = 2.5
+    assert points[Stat.DAMAGE.value] == 2.5
+
+
+def test_seed_default_scoring_idempotent(db: Session):
+    scheme, items = seed.seed_default_scoring(db)
+    assert scheme.is_default
+    assert scheme.name == "Default"
+    assert {item.name for item in items} == {
+        "Glass Cannon",
+        "Close Quarters",
+        "Healing Booster",
+        "Trophy Collector",
+        "Golden Goose Egg",
+        "Cursed Relic",
+    }
+    assert db.scalar(select(func.count()).select_from(Item)) == 6
+    # Re-running does not duplicate.
+    seed.seed_default_scoring(db)
+    assert db.scalar(select(func.count()).select_from(Item)) == 6
+    assert db.scalar(select(func.count()).select_from(ScoringScheme)) == 1
+
+
+def test_actual_player_score_aggregation(db: Session):
+    """Score a player against a match, applying a Glass Cannon modifier."""
+    seed.seed_default_scoring(db)
+    match = Match(
+        valve_match_id=149431448,
+        date_played=datetime(2025, 1, 15, 20, 30, tzinfo=UTC),
+        team1=Team(name="Buff Enjoyers"),
+        team2=Team(name="Melee Creeps"),
+    )
+    db.add(
+        PlayerMatchStats(
+            player=Player(name="Zergyy"),
+            match=match,
+            kills=9,
+            deaths=7,
+            assists=13,
+            player_damage=48717,
+            healing=8355,
+        )
+    )
+    db.commit()
+    glass_cannon = db.scalar(select(Item).where(Item.name == "Glass Cannon"))
+
+    scheme = db.scalar(select(ScoringScheme).where(ScoringScheme.is_default.is_(True)))
+    player = db.scalar(select(Player).where(Player.name == "Zergyy"))
+    stats_rows = list(db.scalars(select(PlayerMatchStats)))
+    mods = scoring.resolve_modifiers([glass_cannon])
+    score = scoring._score_player(player.id, player.name, stats_rows, scheme, mods)
+    # kills 27 + assists 13 + damage 48.717*1.25 + healing 8.355 + deaths -7
+    assert round(score.total, 2) == round(27 + 13 + (48.717 * 1.25) + 8.355 - 7, 2)
+
+
+def test_accept_offer_persists_items(db: Session):
+    player = Player(name="Lomein")
+    item = Item(
+        name="Glass Cannon",
+        effects=[ItemEffect(stat=Stat.DAMAGE, multiplier=1.25, add_points=0.0)],
+    )
+    db.add_all([player, item])
+    db.commit()
+
+    user = db.scalar(select(User).where(User.username == "draft_user"))
+    if user is None:
+        from dl_fantasy.services.draft_service import get_or_create_default_user
+
+        user = get_or_create_default_user(db)
+    offer_store.set_active(
+        Offer(
+            id=101,
+            user_id=user.id,
+            status=OfferStatus.ACTIVE,
+            players=[OfferPlayer(player_id=player.id, price=800, items=[item.id])],
+        )
+    )
+
+    accept_offer(db, user_id=user.id, offer_id=101, player_id=player.id)
+    db.commit()
+
+    roster = db.scalar(
+        select(UserTeamPlayer).where(UserTeamPlayer.player_id == player.id)
+    )
+    assert roster is not None
+    assert [i.name for i in roster.items] == ["Glass Cannon"]
+
+
+# --- Scoring endpoints ---
+
+
+def test_create_and_list_items(client: TestClient):
+    response = client.post(
+        "/items",
+        json={
+            "name": "Glass Cannon",
+            "description": "Damage boost, death penalty",
+            "effects": [
+                {"stat": "damage", "multiplier": 1.25, "add_points": 0.0},
+                {"stat": "deaths", "multiplier": 1.0, "add_points": -1.0},
+            ],
+        },
+    )
+    assert response.status_code == 201
+    item = schemas.Item.model_validate(response.json())
+    assert item.name == "Glass Cannon"
+
+    listing = client.get("/items")
+    assert listing.status_code == 200
+    items = TypeAdapter(list[schemas.Item]).validate_python(listing.json())
+    assert len(items) == 1
+
+
+def test_create_and_get_scheme(client: TestClient):
+    response = client.post(
+        "/scoring-schemes",
+        json={
+            "name": "Custom",
+            "points": {
+                "kills": 5,
+                "deaths": -1,
+                "assists": 2,
+                "damage": 1,
+                "healing": 1,
+                "net_worth": 0,
+            },
+            "is_default": True,
+        },
+    )
+    assert response.status_code == 201
+    scheme = schemas.ScoringSchemeSummary.model_validate(response.json())
+    assert scheme.points[scheme_points_stat(scheme, "kills")] == 5
+
+    fetched = client.get(f"/scoring-schemes/{scheme.id}")
+    assert fetched.status_code == 200
+
+
+def scheme_points_stat(scheme: schemas.ScoringSchemeSummary, key: str) -> Stat:
+    return next(k for k in scheme.points if k.value == key)
+
+
+def test_score_test_endpoint_default_scheme(client: TestClient, monkeypatch, tmp_path):
+    _create_rostered_players(client)
+    monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
+    (tmp_path / "149431448.json").write_text(json.dumps(_deadlock_match_fixture()))
+    _ = client.post("/matches/import", json={"match_id": 149431448})
+
+    players = TypeAdapter(list[schemas.Player]).validate_python(
+        client.get("/players").json()
+    )
+    zergyy = next(p for p in players if p.name == "Zergyy")
+    match_id = client.get("/matches").json()[0]["id"]
+
+    response = client.post(
+        "/scores/test",
+        json={
+            "match_ids": [match_id],
+            "players": [{"player_id": zergyy.id, "item_ids": []}],
+        },
+    )
+
+    assert response.status_code == 200
+    result = schemas.TestScoreResult.model_validate(response.json())
+    assert len(result.players) == 1
+    assert result.players[0].player_name == "Zergyy"
+    # 9 kills*3 + 13 assists + 48.717 damage + 8.355 healing
+    assert round(result.players[0].total, 2) == round(27 + 13 + 48.717 + 8.355, 2)
+    assert round(result.total, 2) == round(result.players[0].total, 2)
+
+
+def test_score_tournament_persists_and_lists(client: TestClient, monkeypatch, tmp_path):
+    _create_rostered_players(client)
+    monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
+    (tmp_path / "149431448.json").write_text(json.dumps(_deadlock_match_fixture()))
+    _ = client.post("/matches/import", json={"match_id": 149431448})
+    match_id = client.get("/matches").json()[0]["id"]
+    tournament = schemas.Tournament.model_validate(
+        client.post("/tournaments", json={"name": "NA Qualifiers"}).json()
+    )
+    _ = client.post(
+        f"/tournaments/{tournament.id}/matches", json={"match_id": match_id}
+    )
+
+    players = TypeAdapter(list[schemas.Player]).validate_python(
+        client.get("/players").json()
+    )
+    zergyy = next(p for p in players if p.name == "Zergyy")
+    user = schemas.User.model_validate(
+        client.post("/users", json={"username": "Yoshi"}).json()
+    )
+    team = schemas.UserTeam.model_validate(
+        client.post(
+            "/user-teams", json={"name": "30 minute egg", "user_id": user.id}
+        ).json()
+    )
+    _ = client.post(f"/user-teams/{team.id}/players", json={"player_id": zergyy.id})
+
+    response = client.post(
+        f"/scores/tournament/{tournament.id}", json={"scheme_id": None}
+    )
+    assert response.status_code == 200
+    scores = TypeAdapter(list[schemas.UserScoreOut]).validate_python(response.json())
+    assert len(scores) == 1
+    assert scores[0].user_team_name == "30 minute egg"
+
+    for score in scores:
+        if score.user_team_id == team.id:
+            assert round(score.total, 2) == round(27 + 13 + 48.717 + 8.355, 2)
+
+    listing = client.get(f"/scores/tournament/{tournament.id}")
+    assert listing.status_code == 200
+    stored = TypeAdapter(list[schemas.UserScoreOut]).validate_python(listing.json())
+    assert len(stored) == 1

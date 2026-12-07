@@ -1,8 +1,12 @@
 """Fetch match stats from the deadlock-api.com REST API.
 
 This is the match-stats source for now (demo download/parsing is on hold).
-Responses are cached to ``seed_data/matches/{match_id}.json`` so imports can be
-replayed offline and we don't re-issue API requests for the same match.
+A single match is fetched from the single-match endpoint
+``/v1/matches/{id}/metadata`` (the bulk ``/v1/matches/metadata`` endpoint 404s
+for matches it doesn't index), cache-first with ``disable_steam=true`` and a
+one-shot live-Steam fallback when the cached copy is empty. Responses are
+cached to ``seed_data/matches/{match_id}.json`` so imports can be replayed
+offline and we don't re-issue API requests for the same match.
 """
 
 from __future__ import annotations
@@ -43,31 +47,61 @@ def _headers() -> dict[str, str]:
     return headers
 
 
-def fetch_match_metadata(match_id: int) -> dict[str, Any]:
-    """Fetch the lean per-player metadata for a match from deadlock-api.com."""
-    with httpx2.Client(headers=_headers(), timeout=30.0) as client:
-        try:
-            response = client.get(
-                f"{DEADLOCK_API_BASE}/v1/matches/metadata",
-                params={
-                    "match_ids": str(match_id),
-                    "include_player_kda": "true",
-                    "include_player_final_stats": "true",
-                    "limit": "1",
-                },
-            )
-            response.raise_for_status()
-            matches = response.json()
-        except (httpx2.HTTPError, ValueError, KeyError) as exc:
-            raise DeadlockApiError(
-                f"deadlock-api request failed for match {match_id}: {exc}"
-            ) from exc
-
-    if not isinstance(matches, list) or len(matches) != 1:
-        raise DeadlockApiError(
-            f"Unexpected deadlock-api response for match {match_id}: {matches!r}"
+def _fetch_match(client: Any, match_id: int, disable_steam: bool) -> dict[str, Any]:
+    """GET one match from the single-match endpoint, raising on failure."""
+    try:
+        response = client.get(
+            f"{DEADLOCK_API_BASE}/v1/matches/{match_id}/metadata",
+            params={"disable_steam": "true" if disable_steam else "false"},
         )
-    return matches[0]
+        response.raise_for_status()
+        data = response.json()
+    except (httpx2.HTTPError, ValueError, KeyError) as exc:
+        raise DeadlockApiError(
+            f"deadlock-api request failed for match {match_id}: {exc}"
+        ) from exc
+
+    if not isinstance(data, dict) or "match_info" not in data:
+        raise DeadlockApiError(
+            f"Unexpected deadlock-api response for match {match_id}: {data!r}"
+        )
+    return data
+
+
+def fetch_match_metadata(match_id: int) -> dict[str, Any]:
+    """Fetch a match from deadlock-api, cache-first with a live-Steam fallback.
+
+    Uses the single-match endpoint (``/v1/matches/{id}/metadata``); the bulk
+    ``/v1/matches/metadata`` endpoint 404s for matches it doesn't index. Requests
+    cached data first with ``disable_steam=true`` to avoid Steam rate limits; if
+    the cached copy has no players, retries once with ``disable_steam=false`` so
+    a brand-new match can be pulled live from Steam.
+    """
+    with httpx2.Client(headers=_headers(), timeout=60.0) as client:
+        data = _fetch_match(client, match_id, disable_steam=True)
+        if not _players(data):
+            data = _fetch_match(client, match_id, disable_steam=False)
+        return data
+
+
+def _players(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The per-player records from either the single or bulk response shape.
+
+    The single endpoint nests players under ``match_info``; the bulk endpoint
+    (still used for cached seed files) puts them at the top level.
+    """
+    players = data.get("players")
+    if players is None:
+        match_info = data.get("match_info") or {}
+        players = match_info.get("players")
+    return players or []
+
+
+def _start_time(data: dict[str, Any]) -> Any:
+    """The match start time from either the single or bulk response shape."""
+    if data.get("start_time") is not None:
+        return data["start_time"]
+    return (data.get("match_info") or {}).get("start_time")
 
 
 def cache_path(match_id: int) -> Path:
@@ -91,22 +125,47 @@ def load_match_cache(match_id: int) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _final_stat(player: dict[str, Any], key: str) -> int:
+    """Best-effort final value for a heavy stat from either response shape.
+
+    The bulk endpoint provides ``final_stats``; the single endpoint gives a
+    per-time-bucket ``stats`` array whose last snapshot holds the final total.
+    """
+    final = player.get("final_stats") or {}
+    if key in final:
+        return int(final[key])
+    snapshots = player.get("stats")
+    if isinstance(snapshots, list) and snapshots:
+        last = snapshots[-1]
+        if isinstance(last, dict):
+            return int(last.get(key, 0))
+    return 0
+
+
+def _net_worth(player: dict[str, Any]) -> int:
+    """Net worth, which sits in ``final_stats`` (bulk) or top-level (single)."""
+    final = player.get("final_stats") or {}
+    if "net_worth" in final:
+        return int(final["net_worth"])
+    return int(player.get("net_worth") or 0)
+
+
 def extract_player_stats(
     match_data: dict[str, Any],
 ) -> dict[int, dict[str, int]]:
-    """Map account_id -> {kills, deaths, assists, player_damage, healing}."""
+    """Map account_id -> {kills, deaths, assists, player_damage, healing, net_worth}."""
     stats: dict[int, dict[str, int]] = {}
-    for player in match_data.get("players", []):
+    for player in _players(match_data):
         account_id = player.get("account_id")
         if account_id is None:
             continue
-        final = player.get("final_stats") or {}
         stats[int(account_id)] = {
             "kills": int(player.get("kills", 0)),
             "deaths": int(player.get("deaths", 0)),
             "assists": int(player.get("assists", 0)),
-            "player_damage": int(final.get("player_damage", 0)),
-            "healing": int(final.get("player_healing", 0)),
+            "player_damage": _final_stat(player, "player_damage"),
+            "healing": _final_stat(player, "player_healing"),
+            "net_worth": _net_worth(player),
         }
     return stats
 
@@ -149,7 +208,7 @@ def import_match_data(db: Session, match_id: int, data: dict[str, Any]) -> Match
     or unassigned account ids). Does not commit; the caller decides when to
     commit.
     """
-    players_in_match = data.get("players") or []
+    players_in_match = _players(data)
     if not players_in_match:
         raise MatchImportError(f"Match {match_id} has no players in the response")
 
@@ -197,7 +256,7 @@ def import_match_data(db: Session, match_id: int, data: dict[str, Any]) -> Match
             f"Match {match_id}: both sides resolved to the same team"
         )
 
-    start_time = data.get("start_time")
+    start_time = _start_time(data)
     try:
         date_played = _parse_start_time(start_time)
     except MatchImportError:
@@ -237,6 +296,7 @@ def import_match_data(db: Session, match_id: int, data: dict[str, Any]) -> Match
         row.assists = stats["assists"]
         row.player_damage = stats["player_damage"]
         row.healing = stats["healing"]
+        row.net_worth = stats["net_worth"]
 
     db.flush()
     return match
