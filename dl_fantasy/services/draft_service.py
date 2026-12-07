@@ -194,28 +194,33 @@ def _items_by_id(db: Session, item_ids: list[int]) -> dict[int, Item]:
 
 
 def players_in_offer(db: Session, offer: Offer) -> list[schemas.DraftPlayer]:
+    """Resolve an offer's player/item IDs into DraftPlayer response objects."""
     player_ids = [op.player_id for op in offer.players]
     players_by_id = {
-        player.id: player
-        for player in db.scalars(select(Player).where(Player.id.in_(player_ids)))
+        p.id: p for p in db.scalars(select(Player).where(Player.id.in_(player_ids)))
     }
     all_item_ids = {item_id for op in offer.players for item_id in op.items}
     items_by_id = _items_by_id(db, list(all_item_ids))
-    return [
-        schemas.DraftPlayer(
-            id=op.player_id,
-            name=players_by_id[op.player_id].name,
-            team_id=players_by_id[op.player_id].team_id,
-            price=op.price,
-            items=[
-                schemas.Item.model_validate(items_by_id[item_id])
-                for item_id in op.items
-                if item_id in items_by_id
-            ],
+
+    players = []
+    for op in offer.players:
+        if op.player_id not in players_by_id:
+            continue
+        player = players_by_id[op.player_id]
+        player_items = []
+        for item_id in op.items:
+            if item_id in items_by_id:
+                player_items.append(items_by_id[item_id])
+        players.append(
+            schemas.DraftPlayer(
+                id=op.player_id,
+                name=player.name,
+                team_id=player.team_id,
+                price=op.price,
+                items=player_items,
+            )
         )
-        for op in offer.players
-        if op.player_id in players_by_id
-    ]
+    return players
 
 
 def offer_to_schema(db: Session, offer: Offer) -> schemas.DraftOffer:

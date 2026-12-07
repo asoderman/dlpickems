@@ -10,6 +10,8 @@ from dl_fantasy.models.match import Match as MatchModel
 class StatEffect(BaseModel):
     """One tunable effect an Item has on a single Stat."""
 
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
     stat: Stat
     multiplier: float
     add_points: float
