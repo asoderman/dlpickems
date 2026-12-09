@@ -12,6 +12,7 @@ export default defineConfig({
       '/players': 'http://localhost:8000',
       '/users': 'http://localhost:8000',
       '/user-teams': 'http://localhost:8000',
+      '/draft': 'http://localhost:8000',
     },
   },
 })

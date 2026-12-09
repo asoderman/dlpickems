@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DraftDisplay } from '../components/DraftDisplay'
+import { DraftPicker } from '../components/DraftPicker'
 import { TeamDisplay } from '../components/TeamDisplay'
+import { MAX_TEAM_SIZE } from '../constants'
 import { useFetch } from '../hooks/useFetch'
 import type { DraftAccept, DraftOffer, TeamSummary, UserTeam } from '../types'
 
@@ -125,32 +126,24 @@ export function IndexPage() {
     ]),
   )
 
+  const teamFull = myTeam.players.length >= MAX_TEAM_SIZE
+
   return (
-    <main>
-      <h1>Draft</h1>
-      <DraftDisplay
-        id={0}
-        name="Offerings"
-        players={players.map(({ id, name }) => ({ id, name }))}
-        linkTitle={false}
-        showLogo={false}
-        playerTeamName={(player) => playerTeamNames.get(player.id)}
-        onSelect={(player) => void acceptPlayer(player.id)}
-        playerExtra={(player) => {
-          const draftPlayer = players.find((p) => p.id === player.id)
-          return (
-            <>
-              <div>Price: {draftPlayer?.price ?? '—'}</div>
-              <div>
-                Items:{' '}
-                {draftPlayer !== undefined && draftPlayer.items.length > 0
-                  ? draftPlayer.items.map((item) => item.name).join(', ')
-                  : 'none'}
-              </div>
-            </>
-          )
-        }}
-      />
+    <main className="page--full-bleed">
+      {teamFull ? (
+        <h1>Team complete</h1>
+      ) : (
+        <DraftPicker
+          offerId={offer.id}
+          players={players}
+          choice={myTeam.players.length + 1}
+          totalChoices={MAX_TEAM_SIZE}
+          playerTeamName={(player) => playerTeamNames.get(player.id)}
+          onSelect={(player) => void acceptPlayer(player.id)}
+          // Rerolling is not implemented yet.
+          onReroll={() => {}}
+        />
+      )}
       <TeamDisplay
         id={myTeam.id}
         name={myTeam.name}

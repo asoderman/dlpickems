@@ -1,6 +1,7 @@
 import json
 from collections.abc import Generator
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -650,7 +651,7 @@ def test_fk_pragma_listener_ignores_non_sqlite_connections():
     enable_sqlite_foreign_keys(FakeConnection(), None)
 
 
-def test_draft_offer_returns_six_priced_players(client: TestClient):
+def test_draft_offer_returns_three_priced_players(client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
         _ = client.post("/players", json={"name": name})
 
@@ -658,8 +659,8 @@ def test_draft_offer_returns_six_priced_players(client: TestClient):
 
     assert response.status_code == 200
     offer = schemas.DraftOffer.model_validate(response.json())
-    assert len(offer.players) == 6
-    assert len({player.id for player in offer.players}) == 6
+    assert len(offer.players) == 3
+    assert len({player.id for player in offer.players}) == 3
     assert offer.items == []
     for player in offer.players:
         assert player.items == []
@@ -693,7 +694,7 @@ def test_accept_draft_offer_adds_player_and_returns_new_offer(client: TestClient
     assert response.status_code == 200
     next_offer = schemas.DraftOffer.model_validate(response.json())
     assert next_offer.id != offer.id
-    assert len(next_offer.players) == 6
+    assert len(next_offer.players) == 3
 
     team_summary = schemas.UserTeamSummary.model_validate(
         client.get("/user-teams").json()[0]
@@ -2012,3 +2013,22 @@ def test_score_tournament_persists_and_lists(client: TestClient, monkeypatch, tm
     assert listing.status_code == 200
     stored = TypeAdapter(list[schemas.UserScoreOut]).validate_python(listing.json())
     assert len(stored) == 1
+
+
+def test_frontend_hashed_assets_are_cached_forever(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<html></html>")
+    (tmp_path / "assets" / "app-abc123.js").write_text("console.log(1)")
+    (tmp_path / "favicon.svg").write_text("<svg></svg>")
+    monkeypatch.setattr("dl_fantasy.app.FRONTEND_DIST", tmp_path)
+
+    asset = client.get("/assets/app-abc123.js")
+    favicon = client.get("/favicon.svg")
+    page = client.get("/players/1")
+
+    assert asset.status_code == 200
+    assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert "cache-control" not in favicon.headers
+    assert "cache-control" not in page.headers

@@ -10,3 +10,20 @@ body {
   justify-content: center;
   min-height: 100vh;
 }
+
+/* Full-bleed page (e.g. the draft picker) instead of a centred column. */
+body:has(.page--full-bleed) {
+  display: block;
+}
+
+.page--full-bleed {
+  max-width: none;
+  padding: 0;
+}
+
+/* Non-full-bleed content on such a page keeps the normal column width. */
+.page--full-bleed > :not(.draft-picker) {
+  max-width: 56rem;
+  margin-inline: auto;
+  padding: 2rem;
+}

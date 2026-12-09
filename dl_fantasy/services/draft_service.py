@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy import schemas
 from dl_fantasy.models import Item, Player, User, UserTeam, UserTeamPlayer
 
-OFFER_SIZE = 6
+OFFER_SIZE = 3
 # Max players a user can have on their team. Hardcoded for now.
 MAX_TEAM_SIZE = 6
 # Predetermined placeholder prices (multiples of 800, max 6400).

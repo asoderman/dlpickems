@@ -18,8 +18,6 @@ type TeamDisplayProps = {
    * Optional per-player real team name, shown in the card's hover tooltip.
    */
   playerTeamName?: (player: PlayerSummary) => string | undefined
-  /** When provided, a reroll control is shown at the top right. */
-  reroll?: () => void
   /** Whether the title links to the team page. Set false for non-team
    * containers such as a player pool. */
   linkTitle?: boolean
@@ -38,7 +36,6 @@ export function TeamDisplay({
   kind,
   playerExtra,
   playerTeamName,
-  reroll,
   linkTitle = true,
   showLogo = true,
   onSelect,
@@ -61,11 +58,6 @@ export function TeamDisplay({
           </Link>
         ) : (
           <div className="team-display__title">{title}</div>
-        )}
-        {reroll !== undefined && (
-          <button type="button" className="team-display__reroll" onClick={reroll}>
-            Reroll (does nothing)
-          </button>
         )}
       </header>
       <ul className="team-display__players">

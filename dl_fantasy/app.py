@@ -20,6 +20,9 @@ from dl_fantasy.routers import (
 from dl_fantasy.services import seed
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+# Vite puts content-hashed files in dist/assets/, so a given URL never changes
+# and browsers can cache it for good.
+IMMUTABLE_CACHE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
 
 
 @asynccontextmanager
@@ -59,5 +62,6 @@ def serve_frontend(full_path: str) -> FileResponse | JSONResponse:
         return JSONResponse({"detail": "Frontend not built"}, status_code=404)
     target = FRONTEND_DIST / full_path
     if full_path and target.is_file():
-        return FileResponse(target)
+        headers = IMMUTABLE_CACHE_HEADERS if full_path.startswith("assets/") else None
+        return FileResponse(target, headers=headers)
     return FileResponse(index_html)

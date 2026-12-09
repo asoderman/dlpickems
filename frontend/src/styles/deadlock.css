@@ -1,0 +1,57 @@
+/*
+ * Deadlock in-game UI look: game fonts and item-category colours.
+ *
+ * Fonts come from game/citadel/panorama/fonts in the Deadlock install,
+ * converted to WOFF2 (see README).
+ * Colours and font aliases mirror panorama/styles/citadel_base_styles.vcss:
+ *   oracle = VALVE Oracle, sans = Retail Demo.
+ */
+
+@font-face {
+  font-family: 'VALVE Oracle';
+  src: url('../assets/fonts/valveoracle-medium.woff2') format('woff2');
+  font-weight: 400 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'VALVE Oracle';
+  src: url('../assets/fonts/valveoracle-semibold.woff2') format('woff2');
+  font-weight: 600 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Retail Demo';
+  src: url('../assets/fonts/retaildemo-regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Retail Demo';
+  src: url('../assets/fonts/retaildemo-semibold.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Retail Demo';
+  src: url('../assets/fonts/retaildemo-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  /* Panorama font aliases. */
+  --dl-font-oracle: 'VALVE Oracle', sans-serif;
+  --dl-font-sans: 'Retail Demo', system-ui, sans-serif;
+
+  /* Panorama's *BrightColor: courage = weapon, fortitude = vitality. */
+  --dl-weapon: #ec9719;
+  --dl-vitality: #7bba1d;
+  --dl-spirit: #ce90ff;
+
+  --dl-off-white: #ffefd7;
+  --dl-choice: rgb(252 72 252);
+}

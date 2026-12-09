@@ -1,0 +1,294 @@
+/*
+ * Street Brawl–style player draft picker.
+ *
+ * Mirrors Deadlock's panorama/styles/citadel_item_draft_panel.vcss and
+ * citadel_item_draft_option.vcss. Panorama lays out at 1920x1080, so the
+ * stage is a 16:9 box and `--px` is one Panorama pixel, letting the game's
+ * values be used directly: calc(400 * var(--px)) == "400px" in-game.
+ */
+
+.draft-picker {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #15002c;
+  color: var(--dl-off-white);
+}
+
+/* Blurred world behind the panel (#Blur), then the panel's tint. */
+.draft-picker__bg {
+  position: absolute;
+  inset: -40px;
+  background: url('../assets/textures/draft/background.webp') center / cover no-repeat;
+  filter: blur(18px);
+}
+
+.draft-picker__bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #15002caa;
+}
+
+.draft-picker__stage {
+  /*
+   * Custom properties are substituted where they are used, so in the stage's
+   * descendants `cqw` resolves against this container.
+   */
+  --px: calc(100cqw / 1920);
+  /* Centre of the sigil wheel: 380px below the middle of the screen. */
+  --wheel-y: calc(540 * var(--px) + 380 * var(--px));
+  position: relative;
+  width: min(100%, 177.78vh);
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+}
+
+/* ---- Sigil wheel (#WheelBackground) ---- */
+
+.sigil-wheel {
+  position: absolute;
+  left: 50%;
+  top: var(--wheel-y);
+  width: calc(3500 * var(--px));
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  /* opacity-brush: fade the wheel out towards the bottom. */
+  mask-image: linear-gradient(to bottom, #000 20%, transparent 60%);
+}
+
+.sigil-wheel__layer {
+  position: absolute;
+  inset: 0;
+  background: center / contain no-repeat;
+}
+
+.sigil-wheel__layer--center {
+  background-image: url('../assets/textures/draft/sigil_center.webp');
+  opacity: 0.02;
+}
+
+.sigil-wheel__layer--inner-blur {
+  background-image: url('../assets/textures/draft/sigil_inner_blurred.webp');
+  opacity: 0.2;
+}
+
+.sigil-wheel__layer--inner {
+  background-image: url('../assets/textures/draft/sigil_inner.webp');
+  opacity: 0.2;
+}
+
+.sigil-wheel__layer--outer {
+  background-image: url('../assets/textures/draft/sigil_outer.webp');
+  opacity: 0.1;
+  animation: sigil-spin 400s linear infinite reverse;
+}
+
+@keyframes sigil-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sigil-wheel__layer--outer {
+    animation: none;
+  }
+}
+
+/* ---- "SELECT PLAYER" / "CHOICE N OF 6" (#TitleContainer) ---- */
+
+.draft-picker__title {
+  position: absolute;
+  left: calc(72 * var(--px));
+  top: calc(172 * var(--px));
+  font-family: var(--dl-font-oracle);
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.draft-picker__title h1 {
+  margin: 0;
+  font-size: calc(80 * var(--px));
+  font-weight: 700;
+  line-height: 1;
+  color: var(--dl-off-white);
+  opacity: 0.8;
+}
+
+.draft-picker__title p {
+  /* 15px margin in-game, measured from inside the title's 12px padding. */
+  margin: calc(8 * var(--px)) 0 0 calc(3 * var(--px));
+  font-size: calc(36 * var(--px));
+  font-weight: 500;
+  line-height: 1;
+  color: var(--dl-choice);
+}
+
+/* ---- Re-roll (#ReRollPanel), centred under the top medallion ---- */
+
+.draft-picker__center {
+  position: absolute;
+  left: 50%;
+  top: 66.3%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.draft-picker__reroll {
+  font-family: var(--dl-font-oracle);
+  font-weight: 700;
+  font-size: calc(30 * var(--px));
+  color: var(--dl-off-white);
+  padding: calc(12 * var(--px)) calc(34 * var(--px));
+  background: rgb(20 18 16 / 0.35);
+  border: calc(3 * var(--px)) solid rgb(200 194 184 / 0.55);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 120ms,
+    border-color 120ms;
+}
+
+.draft-picker__reroll:hover,
+.draft-picker__reroll:focus-visible {
+  background: rgb(60 55 50 / 0.5);
+  border-color: rgb(230 224 214 / 0.85);
+}
+
+/* ---- Selection medallion (CitadelItemDraftOption) ---- */
+
+.medallion {
+  --c: var(--dl-weapon);
+  --hover-rotate: -6deg;
+  position: absolute;
+  width: calc(400 * var(--px));
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+
+.medallion[data-color='vitality'] {
+  --c: var(--dl-vitality);
+  --hover-rotate: 3deg;
+}
+
+.medallion[data-color='spirit'] {
+  --c: var(--dl-spirit);
+  --hover-rotate: 6deg;
+}
+
+.medallion__button {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    transform 100ms,
+    filter 100ms;
+}
+
+.medallion__button:hover,
+.medallion__button:focus-visible {
+  outline: none;
+  filter: brightness(1.5);
+  transform: scale(1.05) rotate(var(--hover-rotate));
+}
+
+/*
+ * #RingBackground with wash-color: the greyscale ring texture multiplied by
+ * the category colour, clipped to the texture's own alpha.
+ */
+.medallion__ring {
+  position: absolute;
+  inset: 0;
+  background:
+    url('../assets/textures/draft/ring_background.webp') center / 100% 100% no-repeat,
+    var(--c);
+  background-blend-mode: multiply;
+  mask: url('../assets/textures/draft/ring_background.webp') center / 100% 100% no-repeat;
+}
+
+/* #Item */
+.medallion__image {
+  position: absolute;
+  left: 50%;
+  top: calc(95 * var(--px));
+  transform: translateX(-50%);
+}
+
+.medallion__placeholder {
+  box-sizing: border-box;
+  width: calc(140 * var(--px));
+  height: calc(140 * var(--px));
+  display: grid;
+  place-items: center;
+  font-family: var(--dl-font-oracle);
+  font-weight: 700;
+  font-size: calc(44 * var(--px));
+  color: var(--dl-off-white);
+  background: linear-gradient(160deg, #3a3631, #1d1b18);
+  border: calc(3 * var(--px)) solid var(--c);
+  border-radius: calc(8 * var(--px));
+}
+
+/* #ItemName */
+.medallion__name {
+  position: absolute;
+  left: 50%;
+  top: calc(245 * var(--px));
+  width: calc(340 * var(--px));
+  transform: translateX(-50%);
+  font-family: var(--dl-font-oracle);
+  font-weight: 700;
+  font-size: calc(36 * var(--px));
+  line-height: 1;
+  text-align: center;
+  color: var(--dl-off-white);
+  text-shadow: 0 0 calc(6 * var(--px)) #000;
+  overflow-wrap: anywhere;
+}
+
+/* .ModTier3+ #ItemName */
+.medallion__name--high-tier {
+  font-size: calc(40 * var(--px));
+  transform: translateX(-50%) rotate(-2deg);
+}
+
+.medallion__tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 0.6cqw);
+  transform: translateX(-50%);
+  display: none;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 12rem;
+  padding: 0.5rem 0.75rem;
+  font-family: var(--dl-font-sans);
+  font-size: 0.95rem;
+  color: var(--dl-off-white);
+  background: rgb(24 22 20 / 0.95);
+  border-top: 4px solid var(--c);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.6);
+  white-space: nowrap;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.medallion:hover .medallion__tooltip,
+.medallion:focus-within .medallion__tooltip {
+  display: flex;
+}

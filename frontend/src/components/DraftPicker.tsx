@@ -1,0 +1,160 @@
+import type { CSSProperties } from 'react'
+import { Placeholder } from './Placeholder'
+import type { DraftPlayer } from '../types'
+import './DraftPicker.css'
+
+/** In-game item category colours used for the selection medallions. */
+const MEDALLION_COLORS = ['weapon', 'vitality', 'spirit'] as const
+type MedallionColor = (typeof MEDALLION_COLORS)[number]
+
+/**
+ * Pick a medallion colour that looks random but is stable for a given
+ * offer/player pair, so it doesn't change on re-render.
+ */
+function medallionColor(offerId: number, playerId: number): MedallionColor {
+  let hash = (offerId * 2654435761 + playerId * 40503) >>> 0
+  hash ^= hash >>> 15
+  hash = Math.imul(hash, 2246822519) >>> 0
+  hash ^= hash >>> 13
+  return MEDALLION_COLORS[hash % MEDALLION_COLORS.length]
+}
+
+/**
+ * Slot positions (left-low, centre-high, right-low), in % of the stage.
+ * Each sits on one of the inner sigil's circles: 492px from the wheel
+ * centre (960, 920) at -60°, 0° and +60°, in 1920x1080 Panorama space.
+ */
+const SLOT_POSITIONS: CSSProperties[] = [
+  { left: '27.81%', top: '62.41%' },
+  { left: '50%', top: '39.63%' },
+  { left: '72.19%', top: '62.41%' },
+]
+
+type DraftPickerProps = {
+  offerId: number
+  players: DraftPlayer[]
+  /** 1-based number of the pick being made. */
+  choice: number
+  totalChoices: number
+  onSelect: (player: DraftPlayer) => void
+  onReroll: () => void
+  /** Real-world team name for a player, shown in the hover tooltip. */
+  playerTeamName?: (player: DraftPlayer) => string | undefined
+}
+
+export function DraftPicker({
+  offerId,
+  players,
+  choice,
+  totalChoices,
+  onSelect,
+  onReroll,
+  playerTeamName,
+}: DraftPickerProps) {
+  return (
+    <section className="draft-picker" aria-label="Player draft">
+      <div className="draft-picker__bg" aria-hidden="true" />
+      <div className="draft-picker__stage">
+        <SigilWheel />
+
+        <header className="draft-picker__title">
+          <h1>Select Player</h1>
+          <p>
+            Choice {choice} of {totalChoices}
+          </p>
+        </header>
+
+        {players.slice(0, SLOT_POSITIONS.length).map((player, index) => (
+          <SelectionMedallion
+            key={player.id}
+            player={player}
+            color={medallionColor(offerId, player.id)}
+            style={SLOT_POSITIONS[index]}
+            teamName={playerTeamName?.(player)}
+            onSelect={onSelect}
+          />
+        ))}
+
+        <div className="draft-picker__center">
+          <button
+            type="button"
+            className="draft-picker__reroll"
+            onClick={onReroll}
+          >
+            Use Re-Roll
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+type SelectionMedallionProps = {
+  player: DraftPlayer
+  color: MedallionColor
+  style: CSSProperties
+  teamName: string | undefined
+  onSelect: (player: DraftPlayer) => void
+}
+
+function SelectionMedallion({
+  player,
+  color,
+  style,
+  teamName,
+  onSelect,
+}: SelectionMedallionProps) {
+  const nameClass = isHighTier(player)
+    ? 'medallion__name medallion__name--high-tier'
+    : 'medallion__name'
+
+  return (
+    <div className="medallion" data-color={color} style={style}>
+      <button
+        type="button"
+        className="medallion__button"
+        onClick={() => onSelect(player)}
+      >
+        <span className="medallion__ring" aria-hidden="true" />
+        <span className="medallion__image">
+          <Placeholder text={player.name} className="medallion__placeholder" />
+        </span>
+        <span className={nameClass}>{player.name}</span>
+      </button>
+      <div className="medallion__tooltip" role="tooltip">
+        <strong>{player.name}</strong>
+        <span>{teamName ?? 'Free Agent'}</span>
+        <span>Price: {player.price}</span>
+        <span>
+          Items:{' '}
+          {player.items.length > 0
+            ? player.items.map((item) => item.name).join(', ')
+            : 'none'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Prices map onto item tiers (800 = T1 … 6400 = T4). Like tier 3+ items in
+ * game, expensive players get a larger, slightly tilted name.
+ */
+function isHighTier(player: DraftPlayer): boolean {
+  return player.price >= 3200
+}
+
+/**
+ * The rotating Street Brawl sigil wheel behind the medallions, layered from
+ * the game's brawl_sigil_* textures as in citadel_item_draft_panel.
+ */
+function SigilWheel() {
+  return (
+    <div className="sigil-wheel" aria-hidden="true">
+      <div className="sigil-wheel__layer sigil-wheel__layer--center" />
+      <div className="sigil-wheel__layer sigil-wheel__layer--inner-blur" />
+      <div className="sigil-wheel__layer sigil-wheel__layer--inner" />
+      <div className="sigil-wheel__layer sigil-wheel__layer--outer" />
+    </div>
+  )
+}
