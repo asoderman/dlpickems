@@ -3,7 +3,13 @@ import { DraftPicker } from '../components/DraftPicker'
 import { TeamDisplay } from '../components/TeamDisplay'
 import { MAX_TEAM_SIZE } from '../constants'
 import { useFetch } from '../hooks/useFetch'
-import type { DraftAccept, DraftOffer, TeamSummary, UserTeam } from '../types'
+import type {
+  DraftAccept,
+  DraftOffer,
+  ScoringScheme,
+  TeamSummary,
+  UserTeam,
+} from '../types'
 
 export function IndexPage() {
   const [offer, setOffer] = useState<DraftOffer | null>(null)
@@ -11,6 +17,11 @@ export function IndexPage() {
   const [myTeam, setMyTeam] = useState<UserTeam | null>(null)
   const [myTeamError, setMyTeamError] = useState<string | null>(null)
   const teamsFetch = useFetch<TeamSummary[]>('/teams')
+  // Item tooltips show point values under the default scheme. Optional: if
+  // this fails the tooltips fall back to showing only the modifiers.
+  const schemesFetch = useFetch<ScoringScheme[]>('/scoring-schemes')
+  const defaultScheme =
+    schemesFetch.data?.find((scheme) => scheme.is_default) ?? null
 
   const loadOffer = useCallback(async () => {
     try {
@@ -139,6 +150,7 @@ export function IndexPage() {
           choice={myTeam.players.length + 1}
           totalChoices={MAX_TEAM_SIZE}
           playerTeamName={(player) => playerTeamNames.get(player.id)}
+          scheme={defaultScheme}
           onSelect={(player) => void acceptPlayer(player.id)}
           // Rerolling is not implemented yet.
           onReroll={() => {}}

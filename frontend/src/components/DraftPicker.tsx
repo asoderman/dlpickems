@@ -1,6 +1,8 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
+import { ItemBadges } from './ItemBadges'
+import { ItemTooltip } from './ItemTooltip'
 import { Placeholder } from './Placeholder'
-import type { DraftPlayer } from '../types'
+import type { DraftPlayer, Item, ScoringScheme } from '../types'
 import './DraftPicker.css'
 
 /** In-game item category colours used for the selection medallions. */
@@ -30,6 +32,13 @@ const SLOT_POSITIONS: CSSProperties[] = [
   { left: '72.19%', top: '62.41%' },
 ]
 
+/**
+ * Which side of each slot's medallion the item tooltip opens on, keeping it
+ * on screen: the right-hand slot opens to the left.
+ */
+const ITEM_TOOLTIP_SIDES = ['right', 'right', 'left'] as const
+type TooltipSide = (typeof ITEM_TOOLTIP_SIDES)[number]
+
 type DraftPickerProps = {
   offerId: number
   players: DraftPlayer[]
@@ -40,6 +49,8 @@ type DraftPickerProps = {
   onReroll: () => void
   /** Real-world team name for a player, shown in the hover tooltip. */
   playerTeamName?: (player: DraftPlayer) => string | undefined
+  /** Scheme whose point values the item tooltips show. */
+  scheme?: ScoringScheme | null
 }
 
 export function DraftPicker({
@@ -50,6 +61,7 @@ export function DraftPicker({
   onSelect,
   onReroll,
   playerTeamName,
+  scheme = null,
 }: DraftPickerProps) {
   return (
     <section className="draft-picker" aria-label="Player draft">
@@ -70,7 +82,9 @@ export function DraftPicker({
             player={player}
             color={medallionColor(offerId, player.id)}
             style={SLOT_POSITIONS[index]}
+            tooltipSide={ITEM_TOOLTIP_SIDES[index]}
             teamName={playerTeamName?.(player)}
+            scheme={scheme}
             onSelect={onSelect}
           />
         ))}
@@ -93,7 +107,9 @@ type SelectionMedallionProps = {
   player: DraftPlayer
   color: MedallionColor
   style: CSSProperties
+  tooltipSide: TooltipSide
   teamName: string | undefined
+  scheme: ScoringScheme | null
   onSelect: (player: DraftPlayer) => void
 }
 
@@ -101,9 +117,13 @@ function SelectionMedallion({
   player,
   color,
   style,
+  tooltipSide,
   teamName,
+  scheme,
   onSelect,
 }: SelectionMedallionProps) {
+  // The item under the pointer (or focus) replaces the player tooltip.
+  const [hoveredItem, setHoveredItem] = useState<Item | null>(null)
   const nameClass = isHighTier(player)
     ? 'medallion__name medallion__name--high-tier'
     : 'medallion__name'
@@ -121,17 +141,27 @@ function SelectionMedallion({
         </span>
         <span className={nameClass}>{player.name}</span>
       </button>
-      <div className="medallion__tooltip" role="tooltip">
-        <strong>{player.name}</strong>
-        <span>{teamName ?? 'Free Agent'}</span>
-        <span>Price: {player.price}</span>
-        <span>
-          Items:{' '}
-          {player.items.length > 0
-            ? player.items.map((item) => item.name).join(', ')
-            : 'none'}
-        </span>
-      </div>
+      <ItemBadges
+        items={player.items}
+        className="medallion__items"
+        onHover={setHoveredItem}
+      />
+      {hoveredItem !== null ? (
+        <div
+          className="medallion__item-tooltip"
+          data-side={tooltipSide}
+          role="tooltip"
+        >
+          <ItemTooltip item={hoveredItem} scheme={scheme} />
+        </div>
+      ) : (
+        <div className="medallion__tooltip" role="tooltip">
+          <strong>{player.name}</strong>
+          <span>{teamName ?? 'Free Agent'}</span>
+          <span>Price: {player.price}</span>
+          {player.items.length === 0 && <span>No items</span>}
+        </div>
+      )}
     </div>
   )
 }

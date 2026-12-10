@@ -115,6 +115,10 @@ class Item(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
     description: Mapped[str] = mapped_column(String(255), default="")
+    # Key of an extracted in-game item icon (frontend/src/assets/items/<key>.webp).
+    # Not validated here: the frontend owns the icon set and falls back to a
+    # placeholder for unknown keys.
+    icon: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
 
     effects: Mapped[list[ItemEffect]] = relationship(
         back_populates="item",

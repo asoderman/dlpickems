@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import count
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
@@ -116,9 +116,29 @@ def _random_items(item_pool: list[Item]) -> list[int]:
     return [item.id for item in random.sample(item_pool, count_)]
 
 
+def _drafted_player_ids(user_id: int) -> Select[tuple[int]]:
+    """Ids of the players already on the user's draft team, as a subquery."""
+    return (
+        select(UserTeamPlayer.player_id)
+        .join(UserTeam, UserTeamPlayer.user_team_id == UserTeam.id)
+        .where(UserTeam.user_id == user_id, UserTeam.name == DEFAULT_TEAM_NAME)
+    )
+
+
 def create_offer(db: Session, user_id: int) -> Offer:
-    """Build a fresh offer of OFFER_SIZE random players, each with random items."""
-    players = list(db.scalars(select(Player).order_by(func.random()).limit(OFFER_SIZE)))
+    """Build a fresh offer of OFFER_SIZE random players, each with random items.
+
+    Players already on the user's draft team are never offered (accepting them
+    would fail anyway), so the offer can be short when few players are left.
+    """
+    players = list(
+        db.scalars(
+            select(Player)
+            .where(Player.id.not_in(_drafted_player_ids(user_id)))
+            .order_by(func.random())
+            .limit(OFFER_SIZE)
+        )
+    )
     item_pool = list(db.scalars(select(Item).order_by(Item.id)))
     offer = Offer(
         id=next(_offer_ids),

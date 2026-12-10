@@ -171,6 +171,12 @@
   width: calc(400 * var(--px));
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
+  /*
+   * The box is square but the medallion is round: let only the round button
+   * and the item row take the pointer, so :hover (and the tooltip) starts at
+   * the circle's edge, not the box's corners.
+   */
+  pointer-events: none;
 }
 
 .medallion[data-color='vitality'] {
@@ -184,6 +190,7 @@
 }
 
 .medallion__button {
+  pointer-events: auto;
   position: relative;
   display: block;
   width: 100%;
@@ -197,6 +204,14 @@
   transition:
     transform 100ms,
     filter 100ms;
+}
+
+/*
+ * The ring is a square, masked texture and masks don't clip hit-testing, so
+ * its corners would catch the pointer; let the round button alone take it.
+ */
+.medallion__button > * {
+  pointer-events: none;
 }
 
 .medallion__button:hover,
@@ -288,7 +303,98 @@
   pointer-events: none;
 }
 
+/*
+ * :focus-visible, not :focus-within: a mouse click focuses the item icons too,
+ * and the tooltip must not stay stuck open after the pointer leaves.
+ */
 .medallion:hover .medallion__tooltip,
-.medallion:focus-within .medallion__tooltip {
+.medallion:has(:focus-visible) .medallion__tooltip {
   display: flex;
+}
+
+/* Over the item row (gaps included) only item tooltips show. */
+.medallion:has(.medallion__items:hover) .medallion__tooltip {
+  display: none;
+}
+
+/* ---- Offered items, under the player's name ---- */
+
+/*
+ * The row must fit inside the ring, so icons and gaps shrink with the item
+ * count (--item-count, set by ItemBadges): the gap goes 10, 8, 6, 4, then 3px
+ * from 2 items up, and each icon is the smaller of 52px and an equal share of
+ * the 236px row (the ring's inner width at this height).
+ */
+.medallion__items {
+  --row-width: calc(236 * var(--px));
+  --item-gap: calc(clamp(3, 14 - 2 * var(--item-count, 1), 10) * var(--px));
+  --item-size: min(
+    calc(52 * var(--px)),
+    calc(
+      (var(--row-width) - (var(--item-count, 1) - 1) * var(--item-gap)) /
+        var(--item-count, 1)
+    )
+  );
+  position: absolute;
+  left: 50%;
+  top: calc(300 * var(--px));
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--item-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  z-index: 1;
+  pointer-events: auto;
+}
+
+.medallion__items .item-icon {
+  --item-icon-size: var(--item-size);
+  box-shadow: 0 0 calc(8 * var(--px)) #000;
+  transition:
+    transform 100ms,
+    filter 100ms;
+}
+
+.item-badges__item {
+  display: block;
+  cursor: help;
+  border-radius: calc(6 * var(--px));
+}
+
+.item-badges__item:hover .item-icon,
+.item-badges__item:focus-visible .item-icon {
+  filter: brightness(1.3);
+  transform: scale(1.12);
+}
+
+.item-badges__item:focus-visible {
+  outline: calc(2 * var(--px)) solid var(--dl-off-white);
+  outline-offset: calc(2 * var(--px));
+}
+
+/* The game-style item tooltip opens beside the medallion. */
+.medallion__item-tooltip {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  pointer-events: none;
+}
+
+.medallion__item-tooltip[data-side='right'] {
+  left: calc(100% - 20 * var(--px));
+}
+
+.medallion__item-tooltip[data-side='left'] {
+  right: calc(100% - 20 * var(--px));
+}
+
+/*
+ * Each medallion's transform makes its own stacking context, so lift the
+ * active one above its neighbours and the re-roll button for its tooltips.
+ */
+.medallion:hover,
+.medallion:has(:focus-visible) {
+  z-index: 20;
 }

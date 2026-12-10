@@ -13,6 +13,8 @@ export default defineConfig({
       '/users': 'http://localhost:8000',
       '/user-teams': 'http://localhost:8000',
       '/draft': 'http://localhost:8000',
+      '/scoring-schemes': 'http://localhost:8000',
+      '/items': 'http://localhost:8000',
     },
   },
 })

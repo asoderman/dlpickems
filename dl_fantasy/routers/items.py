@@ -33,7 +33,11 @@ def _to_item_response(item: Item) -> schemas.Item:
         for e in sorted(item.effects, key=lambda e: e.stat.value)
     ]
     return schemas.Item(
-        id=item.id, name=item.name, description=item.description, effects=effects
+        id=item.id,
+        name=item.name,
+        description=item.description,
+        icon=item.icon,
+        effects=effects,
     )
 
 
@@ -61,7 +65,11 @@ def _replace_effects(
 @router.post("", response_model=schemas.Item, status_code=status.HTTP_201_CREATED)
 def create_item(payload: schemas.ItemCreate, db: DbSession) -> schemas.Item:
     ensure_unique_name(db, Item, payload.name, label="item")
-    item = Item(name=payload.name, description=payload.description)
+    item = Item(
+        name=payload.name,
+        description=payload.description,
+        icon=payload.icon or None,  # "" means no icon, as in update_item
+    )
     db.add(item)
     _replace_effects(item, payload.effects, db)
     db.commit()
@@ -92,6 +100,8 @@ def update_item(
         item.name = payload.name
     if "description" in fields and payload.description is not None:
         item.description = payload.description
+    if "icon" in fields:
+        item.icon = payload.icon or None
     if "effects" in fields and payload.effects is not None:
         _replace_effects(item, payload.effects, db)
     db.commit()

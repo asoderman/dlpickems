@@ -26,18 +26,22 @@ class ItemSummary(BaseModel):
 
 class Item(ItemSummary):
     description: str = ""
+    icon: str | None = None
     effects: list[StatEffect] = Field(default_factory=list)
 
 
 class ItemCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     description: str = ""
+    icon: str | None = Field(default=None, max_length=64)
     effects: list[StatEffect] = Field(default_factory=list)
 
 
 class ItemPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     description: str | None = None
+    # Explicit null clears the icon.
+    icon: str | None = Field(default=None, max_length=64)
     effects: list[StatEffect] | None = None
 
 

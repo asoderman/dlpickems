@@ -41,6 +41,17 @@ SEED_ITEMS: dict[str, tuple[str, list[tuple[Stat, float, float]]]] = {
 }
 
 
+# Seed item name -> in-game icon key (frontend/src/assets/items/<key>.webp).
+SEED_ITEM_ICONS: dict[str, str] = {
+    "Glass Cannon": "weapon/glass_cannon",
+    "Close Quarters": "weapon/close_quarters",
+    "Healing Booster": "vitality/healing_booster",
+    "Trophy Collector": "vitality/trophy_collector",
+    "Golden Goose Egg": "spirit/goose_egg",
+    "Cursed Relic": "spirit/curse",
+}
+
+
 def ensure_default_scheme(db: Session) -> ScoringScheme:
     """Return the default scheme, creating it (and un-setting any others)."""
     scheme = db.scalar(select(ScoringScheme).where(ScoringScheme.is_default.is_(True)))
@@ -70,7 +81,9 @@ def ensure_seed_items(db: Session) -> list[Item]:
     for name, (description, effects) in SEED_ITEMS.items():
         item = db.scalar(select(Item).where(Item.name == name))
         if item is None:
-            item = Item(name=name, description=description)
+            item = Item(
+                name=name, description=description, icon=SEED_ITEM_ICONS.get(name)
+            )
             db.add(item)
             db.flush()
             for stat, multiplier, add_points in effects:

@@ -60,6 +60,9 @@ Deadlock game files with [Source 2 Viewer](https://valveresourceformat.github.io
 | `textures/draft/sigil_*` | `panorama/images/hud/brawl/brawl_sigil_*_psd.vtex_c` in `game/citadel/pak01_dir.vpk` |
 | `textures/draft/ring_background` | `panorama/images/hud/brawl/rings/ring_background_psd.vtex_c` in the same VPK |
 | `textures/draft/background` | Map screenshot (`Broadway_01.jpg`) from the deadlock.wiki CDN |
+| `items/<category>/*` | `panorama/images/items/{weapon,vitality,spirit,brawl,seasonal}/*_psd.vtex_c` in the same VPK, scaled to 128px |
+| `textures/tooltip/header_*` | `panorama/images/shop/catalog/catalog_tooltip_header_*_psd.vtex_c` in the same VPK |
+| `textures/tooltip/backer_*` | `panorama/images/tooltips/items/tooltip_backer_*_psd.vtex_c` in the same VPK, trimmed and scaled to 900px wide |
 
 The draft picker's layout and colours follow the game's
 `citadel_item_draft_panel` and `citadel_item_draft_option` Panorama layouts and
@@ -69,6 +72,12 @@ styles in the same VPK. To re-extract after a game update:
 Source2Viewer-CLI -i <Deadlock>/game/citadel/pak01_dir.vpk \
   -f "panorama/images/hud/brawl/" -o <out-dir> -d
 ```
+
+Items use the same command with `-f "panorama/images/items/"`. An item's
+`icon` is its path under `items/` without the extension (e.g.
+`weapon/glass_cannon`), and the folder gives the tooltip's category colours.
+The item tooltip follows `citadel_tooltip_mod_details` in
+`panorama/layout/tooltips/` and `panorama/styles/tooltips/`.
 
 The extracted PNGs were converted to WebP and the fonts to WOFF2 to keep the
 page small. `sigil_inner_blurred` is also scaled to half size, since it is only

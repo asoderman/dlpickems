@@ -36,12 +36,15 @@ export type Item = {
   id: number
   name: string
   description: string
+  /** In-game icon key, e.g. `weapon/glass_cannon` (see itemIcons.ts). */
+  icon: string | null
   effects: StatEffect[]
 }
 
 export type ItemCreate = {
   name: string
   description?: string
+  icon?: string | null
   effects?: StatEffect[]
 }
 

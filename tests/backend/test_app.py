@@ -705,6 +705,27 @@ def test_accept_draft_offer_adds_player_and_returns_new_offer(client: TestClient
     assert [p.id for p in default_team.players] == [picked.id]
 
 
+def test_draft_offer_excludes_drafted_players(client: TestClient):
+    # Four players: after each pick, only the undrafted ones may be offered.
+    for name in ["Zergyy", "Birdring", "Lomein", "Yoshi"]:
+        _ = client.post("/players", json={"name": name})
+    all_ids = {p["id"] for p in client.get("/players").json()}
+
+    offer = schemas.DraftOffer.model_validate(client.get("/draft/offer").json())
+    drafted: set[int] = set()
+    for expected_size in (3, 2, 1):
+        picked = offer.players[0].id
+        response = client.post(
+            "/draft/accept", json={"offer_id": offer.id, "player_id": picked}
+        )
+        assert response.status_code == 200
+        drafted.add(picked)
+        offer = schemas.DraftOffer.model_validate(response.json())
+        offered = {p.id for p in offer.players}
+        assert offered == all_ids - drafted
+        assert len(offered) == expected_size
+
+
 def test_accept_draft_offer_rejects_non_offered_player(client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
         _ = client.post("/players", json={"name": name})
@@ -1911,6 +1932,34 @@ def test_create_and_list_items(client: TestClient):
     assert listing.status_code == 200
     items = TypeAdapter(list[schemas.Item]).validate_python(listing.json())
     assert len(items) == 1
+    assert items[0].icon is None
+
+
+def test_item_icon_round_trip(client: TestClient):
+    created = client.post("/items", json={"name": "Iconic", "icon": "headshot_booster"})
+    assert created.status_code == 201
+    item_id = created.json()["id"]
+    assert created.json()["icon"] == "headshot_booster"
+
+    # Patching other fields leaves the icon alone.
+    patched = client.patch(f"/items/{item_id}", json={"description": "x"})
+    assert patched.json()["icon"] == "headshot_booster"
+
+    patched = client.patch(f"/items/{item_id}", json={"icon": "toxic_bullets"})
+    assert patched.json()["icon"] == "toxic_bullets"
+
+    # An explicit null clears it.
+    cleared = client.patch(f"/items/{item_id}", json={"icon": None})
+    assert cleared.json()["icon"] is None
+    assert client.get(f"/items/{item_id}").json()["icon"] is None
+
+
+def test_item_empty_icon_is_stored_as_none(client: TestClient):
+    created = client.post("/items", json={"name": "Plain", "icon": ""})
+    assert created.status_code == 201
+    assert created.json()["icon"] is None
+    patched = client.patch(f"/items/{created.json()['id']}", json={"icon": ""})
+    assert patched.json()["icon"] is None
 
 
 def test_create_and_get_scheme(client: TestClient):

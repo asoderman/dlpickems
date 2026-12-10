@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
+import { summarizeEffect } from '../../itemEffects'
 import type { Item, StatEffect } from '../../types'
+import { ItemIcon } from '../ItemIcon'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { readError, type AdminStatus } from './error'
+import { IconPicker } from './IconPicker'
 
 const STAT_OPTIONS = [
   { value: 'kills', label: 'Kills' },
@@ -42,6 +45,7 @@ export function ManageItemsTab() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [icon, setIcon] = useState<string | null>(null)
   const [effects, setEffects] = useState<EffectRow[]>([emptyEffect()])
   const [status, setStatus] = useState<AdminStatus | null>(null)
 
@@ -49,6 +53,7 @@ export function ManageItemsTab() {
     setEditingId(item.id)
     setName(item.name)
     setDescription(item.description)
+    setIcon(item.icon)
     setEffects(
       item.effects.map((e) => ({
         stat: e.stat,
@@ -66,6 +71,7 @@ export function ManageItemsTab() {
     setEditingId(null)
     setName('')
     setDescription('')
+    setIcon(null)
     setEffects([emptyEffect()])
     setStatus(null)
   }
@@ -77,19 +83,11 @@ export function ManageItemsTab() {
   }
 
   const columns: AdminTableColumn<Item>[] = [
+    { header: 'Icon', render: (item) => <ItemIcon item={item} /> },
     { header: 'Name', render: (item) => item.name },
     {
       header: 'Effects',
-      render: (item) =>
-        item.effects
-          .map((e) => {
-            const bits = [`${e.stat} x${e.multiplier}`]
-            if (e.add_points !== 0) {
-              bits.push(`${e.add_points > 0 ? '+' : ''}${e.add_points}/unit`)
-            }
-            return bits.join(' ')
-          })
-          .join('; '),
+      render: (item) => item.effects.map(summarizeEffect).join('; '),
     },
     {
       header: '',
@@ -105,6 +103,7 @@ export function ManageItemsTab() {
     const payload = {
       name,
       description,
+      icon,
       effects: parseEffects(effects),
     }
     const response = await fetch(
@@ -150,6 +149,7 @@ export function ManageItemsTab() {
           onChange={setDescription}
         />
       </div>
+      <IconPicker value={icon} onChange={setIcon} name={name} />
       <h4>Effects</h4>
       {effects.map((effect, index) => (
         <div key={index} className="admin-row">
