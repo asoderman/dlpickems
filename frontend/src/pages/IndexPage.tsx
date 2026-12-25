@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DraftPicker } from '../components/DraftPicker'
+import { HeroTags } from '../components/HeroTags'
 import { TeamDisplay } from '../components/TeamDisplay'
 import { MAX_TEAM_SIZE } from '../constants'
 import { useFetch } from '../hooks/useFetch'
@@ -138,11 +139,22 @@ export function IndexPage() {
   )
 
   const teamFull = myTeam.players.length >= MAX_TEAM_SIZE
+  const header = (
+    <header className="index-header">
+      <h1 className="visually-hidden">DLNS Pick'Ems</h1>
+      <div aria-hidden="true">
+        <HeroTags tags={['DLNS', "Pick'Ems"]} scale={1.75} />
+      </div>
+    </header>
+  )
 
   return (
     <main className="page--full-bleed">
       {teamFull ? (
-        <h1>Team complete</h1>
+        <div>
+          {header}
+          <h2>Team complete</h2>
+        </div>
       ) : (
         <DraftPicker
           offerId={offer.id}
@@ -154,6 +166,7 @@ export function IndexPage() {
           onSelect={(player) => void acceptPlayer(player.id)}
           // Rerolling is not implemented yet.
           onReroll={() => {}}
+          header={header}
         />
       )}
       <TeamDisplay

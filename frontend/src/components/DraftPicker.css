@@ -18,6 +18,20 @@
   color: var(--dl-off-white);
 }
 
+/*
+ * With a header the picker is a column: header band, then the stage, sized
+ * so both fit the screen.
+ */
+.draft-picker--with-header {
+  --draft-header-h: 12rem;
+  grid-template-rows: var(--draft-header-h) 1fr;
+}
+
+.draft-picker__header {
+  position: relative;
+  align-self: end;
+}
+
 /* Blurred world behind the panel (#Blur), then the panel's tint. */
 .draft-picker__bg {
   position: absolute;
@@ -42,7 +56,7 @@
   /* Centre of the sigil wheel: 380px below the middle of the screen. */
   --wheel-y: calc(540 * var(--px) + 380 * var(--px));
   position: relative;
-  width: min(100%, 177.78vh);
+  width: min(100%, (100vh - var(--draft-header-h, 0px)) * 16 / 9);
   aspect-ratio: 16 / 9;
   container-type: inline-size;
 }

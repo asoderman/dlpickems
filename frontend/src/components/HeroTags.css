@@ -1,0 +1,129 @@
+/*
+ * Hero tags, after panorama/styles/citadel_hero_tags.vcss in Deadlock's
+ * pak01_dir.vpk.
+ *
+ * Each tag is tilted a fixed amount, and its backer runs a 2s stepped
+ * animation on top of that: it holds an angle for a quarter of the cycle,
+ * then snaps to the next.
+ *
+ * Sizes are the game's pixels times --hero-tag-scale, so the whole group,
+ * offsets included, scales together.
+ */
+
+.hero-tags {
+  --hero-tag-color: black;
+  --hero-tag-text: var(--dl-off-white);
+  --hero-tag-scale: 1;
+  --s: calc(var(--hero-tag-scale) * 1px);
+
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  /* The game spaces the tags with fixed offsets (x: 0, 170, 350px). */
+  gap: calc(16 * var(--s));
+  margin: 0;
+  padding: 0 0 calc(10 * var(--s));
+  list-style: none;
+  /* Decorative text: don't let it be selected or dragged. */
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.hero-tags__tag {
+  /* Backer and label share one cell, the label drawn over the backer. */
+  display: grid;
+  place-items: center;
+  padding: calc(5 * var(--s));
+  height: calc(50 * var(--s));
+  box-sizing: border-box;
+}
+
+.hero-tags__tag > * {
+  grid-area: 1 / 1;
+}
+
+.hero-tags__tag--1 {
+  margin-top: calc(10 * var(--s));
+  transform: rotate(-3deg);
+}
+
+.hero-tags__tag--2 {
+  /* y: 45px in the game, so the middle tag sits lower. */
+  margin-top: calc(45 * var(--s));
+  transform: rotate(3deg);
+}
+
+.hero-tags__tag--3 {
+  margin-top: calc(10 * var(--s));
+  transform: rotate(5deg);
+}
+
+.hero-tags__backer {
+  width: 100%;
+  height: 96%;
+  margin: 1px;
+  background-color: var(--hero-tag-color);
+  box-shadow: 0 0 1px var(--hero-tag-color);
+}
+
+/*
+ * Full shorthands, name included: the production minifier turned a nameless
+ * `animation: 2s infinite` into `animation: none`.
+ */
+.hero-tags__tag--1 .hero-tags__backer {
+  animation: hero-tag-groove-1 2s infinite;
+}
+
+.hero-tags__tag--2 .hero-tags__backer {
+  animation: hero-tag-groove-2 2s infinite;
+}
+
+.hero-tags__tag--3 .hero-tags__backer {
+  animation: hero-tag-groove-3 2s infinite;
+}
+
+.hero-tags__label {
+  position: relative;
+  /* HeroTags.tsx shrinks the font when the text is wider than this. */
+  max-width: calc(200 * var(--s));
+  margin: 1px;
+  padding: 0 calc(10 * var(--s));
+  box-sizing: border-box;
+  overflow: hidden;
+  font-family: var(--dl-font-block);
+  font-size: calc(30 * var(--s));
+  line-height: calc(36 * var(--s));
+  color: var(--hero-tag-text);
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* As specific as the per-tag rules above, and later, so it wins. */
+  .hero-tags__tag .hero-tags__backer {
+    animation: none;
+  }
+}
+
+@keyframes hero-tag-groove-1 {
+  0%, 25% { transform: rotate(-3deg); }
+  26%, 50% { transform: rotate(2deg); }
+  51%, 75% { transform: rotate(-1deg); }
+  76%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes hero-tag-groove-2 {
+  0%, 25% { transform: rotate(4deg); }
+  26%, 50% { transform: rotate(-1deg); }
+  51%, 75% { transform: rotate(0deg); }
+  76%, 100% { transform: rotate(2deg); }
+}
+
+@keyframes hero-tag-groove-3 {
+  0%, 25% { transform: rotate(-3deg); }
+  26%, 50% { transform: rotate(-1deg); }
+  51%, 75% { transform: rotate(2deg); }
+  76%, 100% { transform: rotate(0deg); }
+}

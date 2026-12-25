@@ -56,13 +56,16 @@ Deadlock game files with [Source 2 Viewer](https://valveresourceformat.github.io
 
 | Asset | Source |
 |---|---|
-| `fonts/valveoracle-*`, `fonts/retaildemo-*` | `game/citadel/panorama/fonts/` (loose files in the install) |
+| `fonts/valveoracle-*`, `fonts/retaildemo-*`, `fonts/valvepulp-bold` | `game/citadel/panorama/fonts/` (loose files in the install) |
 | `textures/draft/sigil_*` | `panorama/images/hud/brawl/brawl_sigil_*_psd.vtex_c` in `game/citadel/pak01_dir.vpk` |
 | `textures/draft/ring_background` | `panorama/images/hud/brawl/rings/ring_background_psd.vtex_c` in the same VPK |
 | `textures/draft/background` | Map screenshot (`Broadway_01.jpg`) from the deadlock.wiki CDN |
 | `items/<category>/*` | `panorama/images/items/{weapon,vitality,spirit,brawl,seasonal}/*_psd.vtex_c` in the same VPK, scaled to 128px |
 | `textures/tooltip/header_*` | `panorama/images/shop/catalog/catalog_tooltip_header_*_psd.vtex_c` in the same VPK |
 | `textures/tooltip/backer_*` | `panorama/images/tooltips/items/tooltip_backer_*_psd.vtex_c` in the same VPK, trimmed and scaled to 900px wide |
+
+The hero tags (`HeroTags`) follow `panorama/styles/citadel_hero_tags.vcss_c` in
+the same VPK.
 
 The draft picker's layout and colours follow the game's
 `citadel_item_draft_panel` and `citadel_item_draft_option` Panorama layouts and

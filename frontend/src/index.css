@@ -27,3 +27,13 @@ body:has(.page--full-bleed) {
   margin-inline: auto;
   padding: 2rem;
 }
+
+/* Read by screen readers, not drawn. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

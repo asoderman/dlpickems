@@ -4,8 +4,15 @@
  * Fonts come from game/citadel/panorama/fonts in the Deadlock install,
  * converted to WOFF2 (see README).
  * Colours and font aliases mirror panorama/styles/citadel_base_styles.vcss:
- *   oracle = VALVE Oracle, sans = Retail Demo.
+ *   oracle = VALVE Oracle, sans = Retail Demo, block = VALVE Pulp.
  */
+
+@font-face {
+  font-family: 'VALVE Pulp';
+  src: url('../assets/fonts/valvepulp-bold.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
 
 @font-face {
   font-family: 'VALVE Oracle';
@@ -46,6 +53,7 @@
   /* Panorama font aliases. */
   --dl-font-oracle: 'VALVE Oracle', sans-serif;
   --dl-font-sans: 'Retail Demo', system-ui, sans-serif;
+  --dl-font-block: 'VALVE Pulp', 'Noto Sans', sans-serif;
 
   /* Panorama's *BrightColor: courage = weapon, fortitude = vitality. */
   --dl-weapon: #ec9719;
@@ -53,5 +61,6 @@
   --dl-spirit: #ce90ff;
 
   --dl-off-white: #ffefd7;
+  --dl-off-black: #10130d;
   --dl-choice: rgb(252 72 252);
 }

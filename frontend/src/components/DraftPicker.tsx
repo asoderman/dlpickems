@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { ItemBadges } from './ItemBadges'
 import { ItemTooltip } from './ItemTooltip'
 import { Placeholder } from './Placeholder'
@@ -51,6 +51,11 @@ type DraftPickerProps = {
   playerTeamName?: (player: DraftPlayer) => string | undefined
   /** Scheme whose point values the item tooltips show. */
   scheme?: ScoringScheme | null
+  /**
+   * Page header drawn in a band above the stage, on the same background.
+   * The stage shrinks to keep the whole picker on one screen.
+   */
+  header?: ReactNode
 }
 
 export function DraftPicker({
@@ -62,10 +67,17 @@ export function DraftPicker({
   onReroll,
   playerTeamName,
   scheme = null,
+  header,
 }: DraftPickerProps) {
   return (
-    <section className="draft-picker" aria-label="Player draft">
+    <section
+      className={['draft-picker', header !== undefined && 'draft-picker--with-header']
+        .filter(Boolean)
+        .join(' ')}
+      aria-label="Player draft"
+    >
       <div className="draft-picker__bg" aria-hidden="true" />
+      {header !== undefined && <div className="draft-picker__header">{header}</div>}
       <div className="draft-picker__stage">
         <SigilWheel />
 
