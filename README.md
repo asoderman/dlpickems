@@ -115,6 +115,14 @@ Items use the same command with `-f "panorama/images/items/"`. An item's
 The item tooltip follows `citadel_tooltip_mod_details` in
 `panorama/layout/tooltips/` and `panorama/styles/tooltips/`.
 
+The drafted players panel follows the in-game inventory: `.ModsContainer` in
+`panorama/styles/hud.vcss_c` and the slots in `citadel_shop_mod_icon.vcss_c`.
+
+Player pictures are their Steam avatars. `/api/players/<id>/avatar` looks the
+URL up through deadlock-api.com, remembers it for a day and redirects to Steam's
+CDN. Players show their initials until the picture
+loads, or if they have none.
+
 The extracted PNGs were converted to WebP and the fonts to WOFF2 to keep the
 page small. `sigil_inner_blurred` is also scaled to half size, since it is only
 drawn blurred and faint:

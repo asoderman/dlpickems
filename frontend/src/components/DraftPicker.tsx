@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { heroIconUrl } from '../heroIcons'
 import { ItemBadges } from './ItemBadges'
 import { ItemTooltip } from './ItemTooltip'
-import { Placeholder } from './Placeholder'
+import { PlayerAvatar } from './PlayerAvatar'
+import { PlayerTooltip } from './PlayerTooltip'
 import type { DraftPlayer, Item, RecentMatch, ScoringScheme } from '../types'
 import './DraftPicker.css'
 
@@ -58,6 +59,8 @@ type DraftPickerProps = {
    * The stage shrinks to keep the whole picker on one screen.
    */
   header?: ReactNode
+  /** Drawn at the bottom centre of the stage. */
+  inventory?: ReactNode
 }
 
 export function DraftPicker({
@@ -70,6 +73,7 @@ export function DraftPicker({
   playerTeamName,
   scheme = null,
   header,
+  inventory,
 }: DraftPickerProps) {
   return (
     <section
@@ -112,6 +116,10 @@ export function DraftPicker({
             Use Re-Roll
           </button>
         </div>
+
+        {inventory !== undefined && (
+          <div className="draft-picker__inventory">{inventory}</div>
+        )}
       </div>
     </section>
   )
@@ -151,7 +159,7 @@ function SelectionMedallion({
       >
         <span className="medallion__ring" aria-hidden="true" />
         <span className="medallion__image">
-          <Placeholder text={player.name} className="medallion__placeholder" />
+          <PlayerAvatar player={player} className="medallion__avatar" />
         </span>
         <span className={nameClass}>{player.name}</span>
       </button>
@@ -164,24 +172,16 @@ function SelectionMedallion({
           <ItemTooltip item={hoveredItem} scheme={scheme} />
         </div>
       ) : (
-        <div className="medallion__tooltip">
-          <Link to={`/players/${player.id}`}>
-            <strong>{player.name}</strong>
-          </Link>
-          {player.team_id !== null ? (
-            <Link to={`/teams/${player.team_id}`}>
-              {teamName ?? 'Unknown Team'}
-            </Link>
-          ) : (
-            <span>Free Agent</span>
-          )}
-          <span>Price: {player.price}</span>
-          {player.items.length === 0 && <span>No items</span>}
+        <PlayerTooltip
+          player={player}
+          teamName={teamName}
+          className="medallion__tooltip"
+        >
           <RecentPerformance
             playerId={player.id}
             matches={player.recent_matches}
           />
-        </div>
+        </PlayerTooltip>
       )}
       {/* After the tooltip, so Tab reaches its links before an item replaces it. */}
       <ItemBadges

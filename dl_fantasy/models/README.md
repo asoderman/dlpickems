@@ -40,7 +40,8 @@ The data layer of the application.
   just the user's own selection, and a Player can be picked into several of
   them.
 - **UserTeamPlayer** (`user_team.py`) — the association object backing a
-  Player on a UserTeam. It owns the player's per-draft `items` (modifiers), so
+  Player on a UserTeam. It records the `price` they were drafted at (null if
+  added another way) and owns the player's per-draft `items` (modifiers), so
   a drafted player keeps whatever items they were offered and each team can
   give the same Player a different loadout.
 - **ScoringScheme** (`scoring.py`) — an admin-defined set of point values per

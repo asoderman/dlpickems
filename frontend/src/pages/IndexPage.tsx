@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiFetch } from '../api'
+import { DraftedPlayers } from '../components/DraftedPlayers'
 import { DraftPicker } from '../components/DraftPicker'
 import { HeroTags } from '../components/HeroTags'
 import { TeamDisplay } from '../components/TeamDisplay'
@@ -7,6 +8,7 @@ import { MAX_TEAM_SIZE } from '../constants'
 import { useFetch } from '../hooks/useFetch'
 import type {
   DraftAccept,
+  DraftedPlayer,
   DraftOffer,
   ScoringScheme,
   TeamSummary,
@@ -130,14 +132,8 @@ export function IndexPage() {
   const teamNamesById = new Map(
     teamsFetch.data.map((team) => [team.id, team.name]),
   )
-  const playerTeamNames = new Map(
-    players.map((player) => [
-      player.id,
-      player.team_id !== null
-        ? (teamNamesById.get(player.team_id) ?? 'Unknown Team')
-        : 'Free Agent',
-    ]),
-  )
+  const teamNameOf = (player: DraftedPlayer) =>
+    player.team_id !== null ? teamNamesById.get(player.team_id) : undefined
 
   const teamFull = myTeam.players.length >= MAX_TEAM_SIZE
   const header = (
@@ -149,12 +145,22 @@ export function IndexPage() {
     </header>
   )
 
+  const inventory = (
+    <DraftedPlayers
+      name={myTeam.name}
+      players={myTeam.players}
+      teamName={teamNameOf}
+      scheme={defaultScheme}
+    />
+  )
+
   return (
     <main className="page--full-bleed">
       {teamFull ? (
         <div>
           {header}
-          <h2>Team complete</h2>
+          <h2 className="index-complete">Team complete</h2>
+          {inventory}
         </div>
       ) : (
         <DraftPicker
@@ -162,12 +168,13 @@ export function IndexPage() {
           players={players}
           choice={myTeam.players.length + 1}
           totalChoices={MAX_TEAM_SIZE}
-          playerTeamName={(player) => playerTeamNames.get(player.id)}
+          playerTeamName={teamNameOf}
           scheme={defaultScheme}
           onSelect={(player) => void acceptPlayer(player.id)}
           // Rerolling is not implemented yet.
           onReroll={() => {}}
           header={header}
+          inventory={inventory}
         />
       )}
       <TeamDisplay

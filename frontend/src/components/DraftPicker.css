@@ -176,6 +176,21 @@
   border-color: rgb(230 224 214 / 0.85);
 }
 
+/* ---- Drafted players, centred under the re-roll button ---- */
+
+.draft-picker__inventory {
+  position: absolute;
+  left: 50%;
+  bottom: calc(24 * var(--px));
+  transform: translateX(-50%);
+}
+
+/* Above the medallions, for its tooltips. */
+.draft-picker__inventory:hover,
+.draft-picker__inventory:has(:focus-visible) {
+  z-index: 20;
+}
+
 /* ---- Selection medallion (CitadelItemDraftOption) ---- */
 
 .medallion {
@@ -257,10 +272,11 @@
   transform: translateX(-50%);
 }
 
-.medallion__placeholder {
+.medallion__avatar {
   box-sizing: border-box;
   width: calc(140 * var(--px));
   height: calc(140 * var(--px));
+  object-fit: cover;
   display: grid;
   place-items: center;
   font-family: var(--dl-font-oracle);
@@ -300,19 +316,6 @@
   left: 50%;
   bottom: calc(100% + 0.6cqw);
   transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 12rem;
-  padding: 0.5rem 0.75rem;
-  font-family: var(--dl-font-sans);
-  font-size: 0.95rem;
-  color: var(--dl-off-white);
-  background: rgb(24 22 20 / 0.95);
-  border-top: 4px solid var(--c);
-  border-radius: 4px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.6);
-  white-space: nowrap;
   z-index: 10;
   pointer-events: auto;
   /* Stay up briefly, so the pointer can cross open space to the links. */
@@ -326,20 +329,6 @@
   position: absolute;
   inset: 100% 0 auto;
   height: 0.6cqw;
-}
-
-.medallion__tooltip a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.medallion__tooltip > a {
-  align-self: flex-start;
-}
-
-.medallion__tooltip a:hover,
-.medallion__tooltip a:focus-visible {
-  text-decoration: underline;
 }
 
 /*

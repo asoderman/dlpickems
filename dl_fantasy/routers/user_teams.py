@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Player, User, UserTeam, UserTeamPlayer
+from dl_fantasy.services import draft_service
 
 router = APIRouter(prefix="/user-teams", tags=["user-teams"])
 
@@ -15,20 +16,27 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _team_loading_options():
-    """Eager-load each roster row's player so ``players`` serializes O(1)."""
-    return [selectinload(UserTeam.roster).selectinload(UserTeamPlayer.player)]
+    """Eager-load each roster row's player and items, avoiding a query per row."""
+    roster = selectinload(UserTeam.roster)
+    return [
+        roster.selectinload(UserTeamPlayer.player),
+        roster.selectinload(UserTeamPlayer.items),
+    ]
 
 
-def _reload_user_team(db: Session, team_id: int) -> UserTeam:
+def _reload_user_team(db: Session, team_id: int) -> schemas.UserTeam:
     """Re-query a user team with its players eager-loaded for serialization.
 
     Returns the team by id; the row is guaranteed to exist after a commit.
     """
-    return db.get(UserTeam, team_id, options=_team_loading_options())
+    team = db.get_one(UserTeam, team_id, options=_team_loading_options())
+    return draft_service.user_team_to_schema(team)
 
 
 @router.post("", response_model=schemas.UserTeam, status_code=status.HTTP_201_CREATED)
-def create_user_team(payload: schemas.UserTeamCreate, db: DbSession) -> UserTeam:
+def create_user_team(
+    payload: schemas.UserTeamCreate, db: DbSession
+) -> schemas.UserTeam:
     if db.get(User, payload.user_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
@@ -62,7 +70,7 @@ def list_user_teams(db: DbSession) -> list[UserTeam]:
 
 
 @router.get("/{user_team_id}", response_model=schemas.UserTeam)
-def get_user_team(user_team_id: int, db: DbSession) -> UserTeam:
+def get_user_team(user_team_id: int, db: DbSession) -> schemas.UserTeam:
     user_team = db.scalar(
         select(UserTeam)
         .where(UserTeam.id == user_team_id)
@@ -72,13 +80,13 @@ def get_user_team(user_team_id: int, db: DbSession) -> UserTeam:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User team not found"
         )
-    return user_team
+    return draft_service.user_team_to_schema(user_team)
 
 
 @router.post("/{user_team_id}/players", response_model=schemas.UserTeam)
 def add_player_to_user_team(
     user_team_id: int, payload: schemas.UserTeamAddPlayer, db: DbSession
-) -> UserTeam:
+) -> schemas.UserTeam:
     user_team = db.get(UserTeam, user_team_id)
     if user_team is None:
         raise HTTPException(
@@ -102,7 +110,7 @@ def add_player_to_user_team(
 @router.delete("/{user_team_id}/players/{player_id}", response_model=schemas.UserTeam)
 def remove_player_from_user_team(
     user_team_id: int, player_id: int, db: DbSession
-) -> UserTeam:
+) -> schemas.UserTeam:
     user_team = db.get(UserTeam, user_team_id)
     if user_team is None:
         raise HTTPException(

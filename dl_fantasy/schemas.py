@@ -218,6 +218,17 @@ class RecentMatch(BaseModel):
     assists: int
 
 
+class DraftedPlayer(BaseModel):
+    """A player on a user's team, with what they were drafted with."""
+
+    id: int
+    name: str
+    team_id: int | None
+    # Unknown for players that were not added through the draft.
+    price: int | None
+    items: list[Item] = Field(default_factory=list)
+
+
 class DraftPlayer(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -271,7 +282,8 @@ class UserTeam(BaseModel):
     id: int
     name: str
     user_id: int
-    players: list[PlayerSummary] = Field(default_factory=list)
+    # In the order they were drafted.
+    players: list[DraftedPlayer] = Field(default_factory=list)
 
 
 class UserSummary(BaseModel):

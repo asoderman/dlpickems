@@ -1,12 +1,10 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import UserTeam, UserTeamPlayer
 from dl_fantasy.services import draft_service
 
 router = APIRouter(prefix="/draft", tags=["draft"])
@@ -43,14 +41,7 @@ def accept_draft_offer(
 
 
 @router.get("/team", response_model=schemas.UserTeam)
-def get_draft_team(db: DbSession) -> UserTeam:
+def get_draft_team(db: DbSession) -> schemas.UserTeam:
     user = draft_service.get_or_create_default_user(db)
     team = draft_service.get_or_create_default_team(db, user)
-    return (
-        db.scalar(
-            select(UserTeam)
-            .where(UserTeam.id == team.id)
-            .options(selectinload(UserTeam.roster).selectinload(UserTeamPlayer.player))
-        )
-        or team
-    )
+    return draft_service.user_team_to_schema(team)

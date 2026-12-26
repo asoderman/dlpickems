@@ -88,3 +88,8 @@ main {
 .team-display__remove {
   white-space: normal;
 }
+
+/* Centred like the drafted players below it. */
+.index-complete {
+  text-align: center;
+}

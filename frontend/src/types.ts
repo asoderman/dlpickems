@@ -121,12 +121,18 @@ export type RecentMatch = {
   assists: number
 }
 
-export type DraftPlayer = {
+/** A player on a user's team, with what they were drafted with. */
+export type DraftedPlayer = {
   id: number
   name: string
   team_id: number | null
-  price: number
+  /** Null for players that were not added through the draft. */
+  price: number | null
   items: Item[]
+}
+
+export type DraftPlayer = DraftedPlayer & {
+  price: number
   /** Up to three, newest first. */
   recent_matches: RecentMatch[]
 }
@@ -152,7 +158,8 @@ export type UserTeam = {
   id: number
   name: string
   user_id: number
-  players: PlayerSummary[]
+  /** In the order they were drafted. */
+  players: DraftedPlayer[]
 }
 
 export type PlayerMatchStats = {

@@ -2,13 +2,14 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Player, PlayerAccount, Team
-from dl_fantasy.services import accounts, deletion, rosters, steam_ids
+from dl_fantasy.services import accounts, avatars, deletion, rosters, steam_ids
 
 router = APIRouter(prefix="/players", tags=["players"])
 
@@ -188,6 +189,37 @@ def get_player(player_id: int, db: DbSession) -> Player:
             status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
         )
     return player
+
+
+def _avatar_accounts(player_id: int, db: DbSession) -> tuple[int | None, list[int]]:
+    """The player's main account, and every player's to look up with it."""
+    account_id = get_player(player_id, db).account_id
+    everyone = db.scalars(select(Player.account_id)).all()
+    db.commit()  # don't hold a connection while the avatar is looked up
+    return account_id, [aid for aid in everyone if aid is not None]
+
+
+@router.get("/{player_id}/avatar", response_class=RedirectResponse)
+async def get_player_avatar(
+    player_accounts: Annotated[tuple[int | None, list[int]], Depends(_avatar_accounts)],
+) -> RedirectResponse:
+    """Redirect to the player's Steam avatar.
+
+    Apart from the player data so that pages never wait for Steam: images load
+    by themselves, with a placeholder until they do.
+    """
+    account_id, everyone = player_accounts
+    url = None if account_id is None else await avatars.avatar_url(account_id, everyone)
+    if url is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Player has no avatar"
+        )
+    return RedirectResponse(
+        url,
+        status_code=status.HTTP_302_FOUND,
+        # The URL names the player, whose account can change.
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @router.delete("/{player_id}", status_code=status.HTTP_204_NO_CONTENT)

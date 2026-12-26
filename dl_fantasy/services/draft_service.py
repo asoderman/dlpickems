@@ -211,7 +211,11 @@ def accept_offer(db: Session, user_id: int, offer_id: int, player_id: int) -> Of
         if offered_player.items
         else []
     )
-    db.add(UserTeamPlayer(user_team=team, player=player, items=items))
+    db.add(
+        UserTeamPlayer(
+            user_team=team, player=player, price=offered_player.price, items=items
+        )
+    )
     db.commit()
 
     offer.status = OfferStatus.ACCEPTED
@@ -293,6 +297,24 @@ def offer_to_schema(db: Session, offer: Offer) -> schemas.DraftOffer:
         id=offer.id,
         players=players_in_offer(db, offer),
         items=[],
+    )
+
+
+def user_team_to_schema(team: UserTeam) -> schemas.UserTeam:
+    return schemas.UserTeam(
+        id=team.id,
+        name=team.name,
+        user_id=team.user_id,
+        players=[
+            schemas.DraftedPlayer(
+                id=row.player.id,
+                name=row.player.name,
+                team_id=row.player.team_id,
+                price=row.price,
+                items=row.items,
+            )
+            for row in team.roster
+        ],
     )
 
 

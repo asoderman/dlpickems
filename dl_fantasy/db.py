@@ -2,8 +2,8 @@ import os
 from collections.abc import Generator
 from sqlite3 import Connection as SQLiteConnection
 
-from sqlalchemy import create_engine, event
-from sqlalchemy.engine import make_url
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry
 
@@ -45,6 +45,17 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False)
 # migrations (e.g. Alembic); we're planning to move to PostgreSQL.
 def create_tables() -> None:
     Base.metadata.create_all(bind=engine)
+    add_missing_columns(engine)
+
+
+def add_missing_columns(bind: Engine) -> None:
+    """Add columns newer than the database; ``create_all`` only adds tables."""
+    columns = {c["name"] for c in inspect(bind).get_columns("user_team_players")}
+    if "price" not in columns:
+        with bind.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE user_team_players ADD COLUMN price INTEGER")
+            )
 
 
 def get_db() -> Generator[Session]:

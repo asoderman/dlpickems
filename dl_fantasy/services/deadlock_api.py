@@ -141,20 +141,43 @@ def fetch_private_lobbies(
     return list(found.values())
 
 
-def fetch_steam_names(account_ids: Iterable[int]) -> dict[int, str]:
-    """Current Steam display names; accounts without a profile are left out."""
+def _fetch_steam_profiles(
+    account_ids: Iterable[int], timeout: float = 60.0
+) -> list[dict[str, Any]]:
+    """Steam profiles; accounts without one are left out."""
     ids = sorted(account_ids)
-    names: dict[int, str] = {}
-    with httpx2.Client(headers=_headers(), timeout=60.0) as client:
+    profiles: list[dict[str, Any]] = []
+    with httpx2.Client(headers=_headers(), timeout=timeout) as client:
         for offset in range(0, len(ids), ACCOUNTS_PER_REQUEST):
             batch = ",".join(map(str, ids[offset : offset + ACCOUNTS_PER_REQUEST]))
             page = _get(client, "/v1/players/steam", {"account_ids": batch})
             if not isinstance(page, list):
                 raise DeadlockApiError(f"Unexpected profile list: {page!r:.200}")
-            names.update(
-                {int(row["account_id"]): row.get("personaname") or "" for row in page}
+            profiles.extend(
+                row
+                for row in page
+                # Skip a broken row rather than lose the others.
+                if isinstance(row, dict) and isinstance(row.get("account_id"), int)
             )
-    return names
+    return profiles
+
+
+def fetch_steam_names(account_ids: Iterable[int]) -> dict[int, str]:
+    """Current Steam display names; accounts without a profile are left out."""
+    return {
+        int(row["account_id"]): row.get("personaname") or ""
+        for row in _fetch_steam_profiles(account_ids)
+    }
+
+
+def fetch_steam_avatars(account_ids: Iterable[int]) -> dict[int, str]:
+    """URLs of the 184px avatars; accounts without one are left out."""
+    # A page is waiting for these, so give up sooner than the sync does.
+    return {
+        int(row["account_id"]): row["avatarfull"]
+        for row in _fetch_steam_profiles(account_ids, timeout=10.0)
+        if row.get("avatarfull")
+    }
 
 
 def fetch_hero_names() -> dict[int, str]:

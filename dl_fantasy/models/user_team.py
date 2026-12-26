@@ -57,6 +57,8 @@ class UserTeamPlayer(Base):
         # drafted them.
         ForeignKey("players.id", ondelete="CASCADE")
     )
+    # What the player cost when drafted; unknown if added some other way.
+    price: Mapped[int | None] = mapped_column(nullable=True)
 
     user_team: Mapped[UserTeam] = relationship(
         back_populates="roster",
@@ -101,6 +103,8 @@ class UserTeam(Base):
     roster: Mapped[list[UserTeamPlayer]] = relationship(
         back_populates="user_team",
         cascade="all, delete-orphan",
+        # In the order they were drafted.
+        order_by="UserTeamPlayer.id",
         passive_deletes=True,
     )
 

@@ -6,14 +6,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from sqlalchemy import create_engine, event, func, select
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from dl_fantasy import schemas
 from dl_fantasy.app import app
-from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
+from dl_fantasy.db import add_missing_columns, enable_sqlite_foreign_keys, get_db
 from dl_fantasy.models import (
     Base,
     Item,
@@ -32,7 +32,7 @@ from dl_fantasy.models import (
     UserTeam,
     UserTeamPlayer,
 )
-from dl_fantasy.services import deadlock_api, scoring, seed, steam_ids
+from dl_fantasy.services import avatars, deadlock_api, scoring, seed, steam_ids
 from dl_fantasy.services.draft_service import (
     Offer,
     OfferPlayer,
@@ -66,6 +66,7 @@ def client() -> Generator[TestClient]:
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
     offer_store.clear()
+    avatars.clear()
 
 
 @pytest.fixture()
@@ -859,6 +860,136 @@ def test_get_draft_team_endpoint(client: TestClient):
     team = schemas.UserTeam.model_validate(response.json())
     assert team.name == "My Team"
     assert [p.id for p in team.players] == [picked.id]
+
+
+def test_draft_team_keeps_price_items_and_draft_order(client: TestClient, db: Session):
+    db.add_all([Item(name="Glass Cannon"), *(Player(name=f"P{i}") for i in range(5))])
+    db.commit()
+
+    drafted = []
+    for _ in range(3):
+        offer = client.get("/api/draft/offer").json()
+        # The newest player first, so draft order differs from id order.
+        picked = max(offer["players"], key=lambda p: p["id"])
+        client.post(
+            "/api/draft/accept",
+            json={"offer_id": offer["id"], "player_id": picked["id"]},
+        )
+        del picked["recent_matches"]
+        drafted.append(picked)
+
+    assert client.get("/api/draft/team").json()["players"] == drafted
+
+
+def test_price_column_is_added_to_an_older_database():
+    old = create_engine("sqlite://", poolclass=StaticPool)
+    with old.begin() as connection:
+        connection.execute(text("CREATE TABLE user_team_players (id INTEGER)"))
+        connection.execute(text("INSERT INTO user_team_players VALUES (1)"))
+
+    add_missing_columns(old)
+    add_missing_columns(old)
+
+    with old.connect() as connection:
+        rows = connection.execute(text("SELECT id, price FROM user_team_players"))
+        assert rows.all() == [(1, None)]
+
+
+def test_player_avatar_redirects_to_steam(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[list[int]] = []
+
+    def fetch(account_ids: list[int]) -> dict[int, str]:
+        calls.append(sorted(account_ids))
+        return {100: "https://avatars.example/100.jpg"}
+
+    monkeypatch.setattr(deadlock_api, "fetch_steam_avatars", fetch)
+    db.add_all(
+        [
+            Player(name="Zergyy", account_id=100),
+            Player(name="Birdring", account_id=200),
+            Player(name="Lomein"),
+        ]
+    )
+    db.commit()
+
+    found = client.get("/api/players/1/avatar", follow_redirects=False)
+    assert found.status_code == 302
+    assert found.headers["location"] == "https://avatars.example/100.jpg"
+    # No Steam avatar, no Steam account, no such player.
+    for player_id in (2, 3, 4):
+        assert client.get(f"/api/players/{player_id}/avatar").status_code == 404
+    assert calls == [[100, 200]]
+
+
+def test_malformed_steam_profiles_are_skipped(monkeypatch: pytest.MonkeyPatch):
+    rows = [
+        {"account_id": None, "avatarfull": "https://avatars.example/a.jpg"},
+        {"avatarfull": "https://avatars.example/b.jpg"},
+        None,
+        {"account_id": 100, "avatarfull": "https://avatars.example/100.jpg"},
+    ]
+    monkeypatch.setattr(deadlock_api, "_get", lambda *args: rows)
+
+    assert deadlock_api.fetch_steam_avatars([100, 200]) == {
+        100: "https://avatars.example/100.jpg"
+    }
+
+
+def test_avatar_follows_a_changed_account(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(
+        deadlock_api,
+        "fetch_steam_avatars",
+        lambda ids: {aid: f"https://avatars.example/{aid}.jpg" for aid in ids},
+    )
+    db.add(Player(name="Zergyy", account_id=100))
+    db.commit()
+    first = client.get("/api/players/1/avatar", follow_redirects=False)
+    client.patch("/api/players/1", json={"account_id": 200})
+    second = client.get("/api/players/1/avatar", follow_redirects=False)
+
+    assert first.headers["cache-control"] == "no-cache"
+    assert first.headers["location"] == "https://avatars.example/100.jpg"
+    assert second.headers["location"] == "https://avatars.example/200.jpg"
+
+
+def test_get_user_includes_drafted_players(client: TestClient, db: Session):
+    team = UserTeam(name="My Team", user=User(username="drafter"))
+    item = Item(name="Glass Cannon")
+    team.roster.append(
+        UserTeamPlayer(player=Player(name="Zergyy"), price=800, items=[item])
+    )
+    db.add(team)
+    db.commit()
+
+    response = client.get("/api/users/1")
+
+    assert response.status_code == 200
+    player = response.json()["user_teams"][0]["players"][0]
+    assert (player["name"], player["price"]) == ("Zergyy", 800)
+    assert [i["name"] for i in player["items"]] == ["Glass Cannon"]
+
+
+def test_failed_avatar_lookup_is_not_repeated_at_once(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+):
+    calls = 0
+
+    def fail(account_ids: list[int]) -> dict[int, str]:
+        nonlocal calls
+        calls += 1
+        raise deadlock_api.DeadlockApiError("down")
+
+    monkeypatch.setattr(deadlock_api, "fetch_steam_avatars", fail)
+    db.add(Player(name="Zergyy", account_id=100))
+    db.commit()
+
+    assert client.get("/api/players/1/avatar").status_code == 404
+    assert client.get("/api/players/1/avatar").status_code == 404
+    assert calls == 1
 
 
 def test_team_capped_at_six(client: TestClient):

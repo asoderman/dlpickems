@@ -1,0 +1,188 @@
+/*
+ * The user's drafted players, after the game's inventory in the HUD: .ModsContainer and .modsBacker in panorama/styles/hud.vcss, the
+ * slots in citadel_shop_mod_icon.vcss. Slots are larger than the game's 45px,
+ * so faces stay recognisable.
+ *
+ * Like the item tooltip, sizes are Panorama pixels inside the draft stage and
+ * CSS pixels elsewhere.
+ */
+
+.drafted-players {
+  --t: var(--px, 1px);
+  width: fit-content;
+  margin-inline: auto;
+}
+
+.drafted-players__name {
+  margin: 0;
+  font-family: var(--dl-font-oracle);
+  font-weight: 700;
+  font-size: calc(32 * var(--t));
+  line-height: 1;
+  text-align: center;
+}
+
+.drafted-players__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  width: fit-content;
+  margin: calc(4 * var(--t)) auto calc(8 * var(--t));
+  font-family: var(--dl-font-sans);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.drafted-players__toggle input {
+  width: 0.85rem;
+  height: 0.85rem;
+  margin: 0;
+  accent-color: var(--dl-vitality);
+  cursor: inherit;
+}
+
+/* .modsBacker: a panel and border that fade out towards the bottom. */
+.drafted-players__slots::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(16 19 13 / 0.6);
+  border: calc(2 * var(--t)) solid rgb(255 239 215 / 0.3);
+  border-radius: calc(10 * var(--t));
+  mask-image: linear-gradient(to bottom, #000, transparent);
+}
+
+/* Two rows of slots, as in .ModsContainer. */
+.drafted-players__slots {
+  position: relative;
+  /* Keeps the backer's negative z-index inside the panel. */
+  isolation: isolate;
+  width: fit-content;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: calc(6 * var(--t));
+  margin-block: 0;
+  padding: calc(10 * var(--t));
+  list-style: none;
+}
+
+/* .mod_icon_single_container */
+.drafted-players__slot {
+  width: calc(72 * var(--t));
+  height: calc(72 * var(--t));
+  background: rgb(0 0 0 / 0.35);
+  border-radius: calc(4 * var(--t));
+  box-shadow: inset 0 0 0 max(1px, calc(1 * var(--t))) rgb(255 239 215 / 0.08);
+}
+
+.drafted-players__link {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.drafted-players__link:focus-visible {
+  outline: calc(3 * var(--t)) solid var(--dl-off-white);
+  outline-offset: calc(2 * var(--t));
+}
+
+.drafted-players__avatar {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  font-family: var(--dl-font-oracle);
+  font-weight: 700;
+  font-size: calc(26 * var(--t));
+  color: var(--dl-off-white);
+  background: linear-gradient(160deg, #3a3631, #1d1b18);
+  border-radius: inherit;
+  transition: filter 100ms;
+}
+
+/* The player's items, along the bottom of their picture. */
+.drafted-players__overlay {
+  position: absolute;
+  inset: auto 0 calc(3 * var(--t));
+  display: flex;
+  justify-content: center;
+  gap: calc(4 * var(--t));
+}
+
+.drafted-players__overlay .item-icon {
+  --item-icon-size: calc(28 * var(--t));
+  box-shadow: 0 0 calc(5 * var(--t)) #000;
+}
+
+.drafted-players__slot:hover .drafted-players__avatar {
+  filter: brightness(1.25);
+}
+
+/*
+ * Every slot's tooltip opens in the same place beside the panel, so it never
+ * covers another slot or the checkbox. The delays let the pointer cross other
+ * slots on its way to the tooltip without switching player.
+ */
+.drafted-players__tooltip {
+  position: absolute;
+  left: calc(100% + 8 * var(--t));
+  bottom: 0;
+  z-index: 10;
+  visibility: hidden;
+  transition: visibility 0s linear 200ms;
+}
+
+/* Fills the gap to the panel, so a slow pointer keeps it open. */
+.drafted-players__tooltip::after {
+  content: '';
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: calc(8 * var(--t));
+}
+
+.drafted-players__slot:hover .drafted-players__tooltip {
+  visibility: visible;
+}
+
+/* :focus-visible, so a mouse click doesn't leave the tooltip stuck open. */
+.drafted-players__slot:has(:focus-visible) .drafted-players__tooltip {
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.drafted-players__items {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0;
+  padding: 0.5rem 0 0.15rem;
+  border-top: 1px solid rgb(255 239 215 / 0.2);
+  list-style: none;
+}
+
+.drafted-players__items .item-icon {
+  --item-icon-size: 2.5rem;
+  display: grid;
+  transition:
+    transform 100ms,
+    filter 100ms;
+}
+
+/* The game-style item tooltip opens above the player's. */
+.drafted-players__item-tooltip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8 * var(--t));
+  pointer-events: none;
+}
+
+/* Outside the draft stage, slightly smaller so tall ones stay on screen. */
+.drafted-players__item-tooltip .item-tooltip {
+  --t: var(--px, 0.75px);
+}
