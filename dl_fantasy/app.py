@@ -74,8 +74,12 @@ def serve_frontend(full_path: str) -> FileResponse | JSONResponse:
     index_html = FRONTEND_DIST / "index.html"
     if not index_html.is_file():
         return JSONResponse({"detail": "Frontend not built"}, status_code=404)
-    target = FRONTEND_DIST / full_path
-    if full_path and target.is_file():
+    # The path comes from the URL: "..", an absolute path or a symlink must not
+    # reach files outside the build. Null characters are never valid in a path
+    # and would raise.
+    target = (FRONTEND_DIST / full_path.replace("\0", "")).resolve()
+    inside = target.is_relative_to(FRONTEND_DIST.resolve())
+    if inside and target.is_file():
         headers = IMMUTABLE_CACHE_HEADERS if full_path.startswith("assets/") else None
         return FileResponse(target, headers=headers)
     return FileResponse(index_html)

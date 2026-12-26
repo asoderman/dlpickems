@@ -2158,6 +2158,37 @@ def test_pages_and_api_have_separate_urls(
     assert unknown.headers["content-type"] == "application/json"
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/../secret.txt",
+        "/%2e%2e/secret.txt",
+        "/assets/%2e%2e/%2e%2e/secret.txt",
+        "/..%2fsecret.txt",
+        "/{absolute}",
+        "/%2f{absolute}",
+        "/link.txt",
+        "/%00",
+    ],
+)
+def test_frontend_serves_no_files_outside_the_build(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html></html>")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("secret")
+    (dist / "link.txt").symlink_to(secret)
+    monkeypatch.setattr("dl_fantasy.app.FRONTEND_DIST", dist)
+
+    # Built in full, so the client doesn't read "//tmp" as a host name.
+    response = client.get("http://testserver" + path.format(absolute=secret))
+
+    assert response.status_code == 200
+    assert response.text == "<html></html>"
+
+
 def test_frontend_hashed_assets_are_cached_forever(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
