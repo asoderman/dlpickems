@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import Match, PlayerMatchStats
-from dl_fantasy.services import deadlock_api
+from dl_fantasy.models import Match, MatchParticipant, Player, PlayerMatchStats
+from dl_fantasy.services import accounts, deadlock_api, heroes
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -26,6 +26,7 @@ def _load_match(db: Session, match_id: int) -> Match:
             selectinload(Match.player_match_stats).selectinload(
                 PlayerMatchStats.player
             ),
+            selectinload(Match.participants).selectinload(MatchParticipant.player),
         )
     )
     if match is None:
@@ -50,6 +51,22 @@ def _to_match_response(match: Match) -> schemas.Match:
         )
         for stats in sorted(match.player_match_stats, key=lambda s: s.player_id)
     ]
+    hero_names = heroes.load_names()
+    participants = [
+        schemas.MatchParticipant(
+            account_id=row.account_id,
+            side=row.side,
+            hero=hero_names.get(row.hero_id or 0),
+            player_id=row.player_id,
+            player_name=None if row.player is None else row.player.name,
+            manual=row.manual,
+            kills=row.kills,
+            deaths=row.deaths,
+            assists=row.assists,
+            net_worth=row.net_worth,
+        )
+        for row in sorted(match.participants, key=lambda r: (r.side, r.id))
+    ]
     return schemas.Match(
         id=match.id,
         valve_match_id=match.valve_match_id,
@@ -60,6 +77,7 @@ def _to_match_response(match: Match) -> schemas.Match:
         team2_name=match.team2.name,
         tournament_id=match.tournament_id,
         player_stats=player_stats,
+        participants=participants,
     )
 
 
@@ -96,7 +114,11 @@ def import_match(payload: schemas.MatchImport, db: DbSession) -> schemas.Match:
 def list_matches(db: DbSession) -> list[schemas.MatchSummary]:
     matches = db.scalars(
         select(Match)
-        .options(selectinload(Match.team1), selectinload(Match.team2))
+        .options(
+            selectinload(Match.team1),
+            selectinload(Match.team2),
+            selectinload(Match.participants),
+        )
         .order_by(Match.date_played.desc(), Match.id.desc())
     )
     return [schemas.MatchSummary.from_match(match) for match in matches]
@@ -104,4 +126,36 @@ def list_matches(db: DbSession) -> list[schemas.MatchSummary]:
 
 @router.get("/{match_id}", response_model=schemas.Match)
 def get_match(match_id: int, db: DbSession) -> schemas.Match:
+    return _to_match_response(_load_match(db, match_id))
+
+
+@router.put("/{match_id}/participants/{account_id}", response_model=schemas.Match)
+def assign_participant(
+    match_id: int,
+    account_id: int,
+    payload: schemas.ParticipantAssign,
+    db: DbSession,
+) -> schemas.Match:
+    """Say who used an account, in this match only or (``link``) from now on."""
+    match = _load_match(db, match_id)
+    player = None if payload.player_id is None else db.get(Player, payload.player_id)
+    if player is None and payload.player_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
+        )
+    try:
+        if payload.link and player is not None:
+            accounts.link_account(db, player, account_id)
+        else:
+            accounts.assign_participant(db, match, account_id, player)
+    except accounts.AccountTakenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from None
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from None
+    db.commit()
+    db.expire_all()
     return _to_match_response(_load_match(db, match_id))

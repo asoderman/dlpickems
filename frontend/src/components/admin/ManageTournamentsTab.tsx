@@ -14,12 +14,8 @@ import { AdminTable } from './AdminTable'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { readError, type AdminStatus } from './error'
 import { matchSummaryColumns } from './MatchSummaryColumns'
-
-const REGION_OPTIONS: { value: Region; label: Region }[] = [
-  { value: 'NA', label: 'NA' },
-  { value: 'EU', label: 'EU' },
-  { value: 'OCE', label: 'OCE' },
-]
+import { REGION_OPTIONS } from './regions'
+import { errorStatus, send } from './request'
 
 /**
  * Admin tab for tournaments: create one, edit its name/region, and manage the
@@ -42,7 +38,10 @@ export function ManageTournamentsTab() {
   const [createRegion, setCreateRegion] = useState('')
   const [createStatus, setCreateStatus] = useState<AdminStatus | null>(null)
 
+  const [scoreStatus, setScoreStatus] = useState<AdminStatus | null>(null)
+
   const allTournaments = tournaments.data ?? []
+  const outdated = allTournaments.filter((t) => t.outdated_schemes.length > 0)
   const allMatches = matches.data ?? []
   const selectedTournament = allTournaments.find((t) => t.id === Number(selectedId))
   const freeMatches = allMatches.filter((match) => match.tournament_id === null)
@@ -148,6 +147,18 @@ export function ManageTournamentsTab() {
     }
   }
 
+  async function rescore(tournament: TournamentSummary) {
+    try {
+      for (const scheme_id of tournament.outdated_schemes) {
+        await send('POST', `/scores/tournament/${tournament.id}`, { scheme_id })
+      }
+      setScoreStatus({ kind: 'ok', text: `Rescored ${tournament.name}` })
+    } catch (error) {
+      setScoreStatus(errorStatus(error))
+    }
+    await tournaments.reload()
+  }
+
   async function createTournament() {
     if (createName === '') {
       return
@@ -174,6 +185,25 @@ export function ManageTournamentsTab() {
   return (
     <section>
       <h2>Tournaments</h2>
+      {outdated.length > 0 && (
+        <>
+          <p>
+            Match stats changed since these tournaments were scored. Rescoring replaces
+            their saved scores, using every user team&apos;s current players and items.
+          </p>
+          <ul>
+            {outdated.map((tournament) => (
+              <li key={tournament.id}>
+                {tournament.name}{' '}
+                <button type="button" onClick={() => void rescore(tournament)}>
+                  Rescore
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <AdminStatusMessage status={scoreStatus} />
       <AdminSelect
         label="Select tournament"
         value={selectedId}

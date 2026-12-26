@@ -18,8 +18,20 @@ export type Player = {
 export type PlayerPatch = {
   name?: string
   team_id?: number | null
+  /** When they joined the team; defaults to now. */
+  team_since?: string
   account_id?: number | null
   steam_profile_url?: string
+}
+
+export type PlayerAccounts = {
+  /** The primary account comes first. */
+  account_ids: number[]
+}
+
+export type TeamDetails = {
+  region: Region | null
+  deadfrag_url: string | null
 }
 
 export type TeamPatch = {
@@ -140,6 +152,26 @@ export type PlayerMatchStats = {
   net_worth: number
 }
 
+/** One account in a match, with its hero so an admin can recognise it. */
+export type MatchParticipant = {
+  account_id: number
+  side: number
+  hero: string | null
+  player_id: number | null
+  player_name: string | null
+  /** Picked for this match only, rather than through a linked account. */
+  manual: boolean
+  kills: number
+  deaths: number
+  assists: number
+  net_worth: number
+}
+
+export type ParticipantAssign = {
+  player_id: number | null
+  link?: boolean
+}
+
 export type Match = {
   id: number
   valve_match_id: number | null
@@ -150,6 +182,7 @@ export type Match = {
   team2_name: string
   tournament_id: number | null
   player_stats: PlayerMatchStats[]
+  participants: MatchParticipant[]
 }
 
 export type MatchSummary = {
@@ -159,6 +192,8 @@ export type MatchSummary = {
   team1_name: string
   team2_name: string
   tournament_id: number | null
+  /** Accounts without a player; above zero, the stats are incomplete. */
+  unmatched_accounts: number
 }
 
 export type MatchImport = {
@@ -166,7 +201,7 @@ export type MatchImport = {
   refresh?: boolean
 }
 
-export type Region = 'NA' | 'EU' | 'OCE'
+export type Region = 'NA' | 'EU' | 'APAC'
 
 export type TournamentCreate = {
   name: string
@@ -182,6 +217,8 @@ export type TournamentSummary = {
   id: number
   name: string
   region: Region | null
+  /** Scoring schemes whose saved scores no longer match the stats. */
+  outdated_schemes: number[]
 }
 
 export type Tournament = {
@@ -189,4 +226,79 @@ export type Tournament = {
   name: string
   region: Region | null
   matches: MatchSummary[]
+}
+
+export type SyncStatus = {
+  started_at: string | null
+  ok: boolean
+  message: string
+}
+
+export type EventSchedule = {
+  region: Region
+  start_time: string
+  duration_minutes: number
+  timezone: string
+  next_date: string
+  next_number: number
+  active: boolean
+  deadfrag_url: string | null
+}
+
+export type EventSummary = {
+  id: number
+  tournament_id: number
+  name: string
+  region: Region
+  series_number: number
+  starts_at: string
+  ends_at: string
+  last_synced_at: string | null
+  deadfrag_url: string | null
+}
+
+export type CandidateState =
+  | 'ready'
+  | 'check'
+  | 'needs_linking'
+  | 'imported'
+  | 'removed'
+  | 'rejected'
+
+export type CandidateSide = {
+  team_id: number | null
+  team_name: string | null
+  deadfrag_url: string | null
+  known_players: number
+  won: boolean
+  participants: MatchParticipant[]
+}
+
+export type Candidate = {
+  valve_match_id: number
+  started_at: string
+  duration_s: number
+  state: CandidateState
+  notes: string[]
+  series: number
+  sides: CandidateSide[]
+}
+
+export type EventDetail = EventSummary & { candidates: Candidate[] }
+
+export type Suggestion = {
+  id: number
+  kind: 'account' | 'roster'
+  team_id: number | null
+  team_name: string | null
+  account_id: number | null
+  steam_name: string | null
+  games: number | null
+  player_id: number | null
+  player_name: string | null
+  similarity: number | null
+  to_team_id: number | null
+  to_team_name: string | null
+  effective_at: string | null
+  reason: string | null
 }

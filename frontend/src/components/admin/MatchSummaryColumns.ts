@@ -3,7 +3,7 @@ import type { AdminTableColumn } from './AdminTable'
 
 /**
  * The columns shared by every admin table that lists matches: when it was
- * played, which teams played, and the Valve match id. Tabs append their own
+ * played, which teams played, the Valve match id, and missing players. Tabs append their own
  * action column (View / Remove) after these.
  */
 export const matchSummaryColumns: AdminTableColumn<MatchSummary>[] = [
@@ -18,5 +18,10 @@ export const matchSummaryColumns: AdminTableColumn<MatchSummary>[] = [
   {
     header: 'Valve id',
     render: (match) => match.valve_match_id ?? '—',
+  },
+  {
+    header: 'Unknown players',
+    render: (match) =>
+      match.unmatched_accounts === 0 ? '—' : `${match.unmatched_accounts} (incomplete)`,
   },
 ]

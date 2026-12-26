@@ -1034,8 +1034,8 @@ def test_fetch_match_metadata_disables_steam_then_falls_back(monkeypatch):
 
 
 def test_parse_start_time_accepts_timestamp_and_string():
-    epoch = deadlock_api._parse_start_time(1796521507)
-    iso = deadlock_api._parse_start_time("2026-12-06 01:45:07")
+    epoch = deadlock_api.parse_start_time(1796521507)
+    iso = deadlock_api.parse_start_time("2026-12-06 01:45:07")
 
     assert epoch.tzinfo is not None
     assert iso == datetime(2026, 12, 6, 1, 45, 7, tzinfo=UTC)
@@ -1527,7 +1527,7 @@ def test_create_tournament_long_name(client: TestClient):
 
 def test_list_tournaments(client: TestClient):
     _ = client.post("/tournaments", json={"name": "NA Qualifiers"})
-    _ = client.post("/tournaments", json={"name": "EU Masters", "region": "OCE"})
+    _ = client.post("/tournaments", json={"name": "EU Masters", "region": "APAC"})
 
     listing = TypeAdapter(list[schemas.TournamentSummary]).validate_python(
         client.get("/tournaments").json()
@@ -1535,7 +1535,7 @@ def test_list_tournaments(client: TestClient):
 
     assert [(t.name, t.region) for t in listing] == [
         ("NA Qualifiers", None),
-        ("EU Masters", Region.OCE),
+        ("EU Masters", Region.APAC),
     ]
 
 

@@ -6,9 +6,11 @@ import { ManagePlayersTab } from '../components/admin/ManagePlayersTab'
 import { ManageScoringSchemesTab } from '../components/admin/ManageScoringSchemesTab'
 import { ManageTeamsTab } from '../components/admin/ManageTeamsTab'
 import { ManageTournamentsTab } from '../components/admin/ManageTournamentsTab'
+import { ReviewTab } from '../components/admin/ReviewTab'
 import { TestScoringTab } from '../components/admin/TestScoringTab'
 
 const TABS: AdminTab[] = [
+  { id: 'review', label: 'Review' },
   { id: 'players', label: 'Manage Players' },
   { id: 'teams', label: 'Manage Teams' },
   { id: 'matches', label: 'Manage Matches' },
@@ -19,12 +21,13 @@ const TABS: AdminTab[] = [
 ]
 
 export function AdminPage() {
-  const [activeTab, setActiveTab] = useState('players')
+  const [activeTab, setActiveTab] = useState('review')
 
   return (
     <main>
       <h1>Admin</h1>
       <AdminTabs tabs={TABS} active={activeTab} onChange={setActiveTab} />
+      {activeTab === 'review' && <ReviewTab />}
       {activeTab === 'players' && <ManagePlayersTab />}
       {activeTab === 'teams' && <ManageTeamsTab />}
       {activeTab === 'matches' && <ManageMatchesTab />}

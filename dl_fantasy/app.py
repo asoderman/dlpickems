@@ -10,6 +10,7 @@ from dl_fantasy.routers import (
     items,
     matches,
     players,
+    review,
     scores,
     scoring_schemes,
     teams,
@@ -18,6 +19,7 @@ from dl_fantasy.routers import (
     users,
 )
 from dl_fantasy.services import seed
+from dl_fantasy.services.sync import runner
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 # Vite puts content-hashed files in dist/assets/, so a given URL never changes
@@ -32,6 +34,7 @@ async def lifespan(_: FastAPI):
     # and scoring work out of the box; idempotent and non-overwriting.
     with SessionLocal() as db:
         seed.seed_default_scoring(db)
+        runner.prepare(db)
     yield
 
 
@@ -46,6 +49,7 @@ app.include_router(user_teams.router)
 app.include_router(scoring_schemes.router)
 app.include_router(items.router)
 app.include_router(scores.router)
+app.include_router(review.router)
 
 
 @app.get("/{full_path:path}", include_in_schema=False, response_model=None)

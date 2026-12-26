@@ -6,7 +6,11 @@ export type AdminStatus = {
 /** Parse a FastAPI error body into a plain message. */
 export async function readError(response: Response): Promise<string> {
   const body = (await response.json().catch(() => null)) as
-    | { detail?: string }
+    | { detail?: string | { msg: string }[] }
     | null
-  return body?.detail ?? `Request failed: ${response.status}`
+  const detail = body?.detail
+  if (Array.isArray(detail)) {
+    return detail.map((issue) => issue.msg).join('; ')
+  }
+  return detail ?? `Request failed: ${response.status}`
 }

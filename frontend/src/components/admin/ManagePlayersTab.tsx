@@ -5,6 +5,8 @@ import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { readError, type AdminStatus } from './error'
+import { PlayerAccountList } from './PlayerAccountList'
+import { fromInputTime } from './time'
 
 /**
  * Admin tab for managing players: pick one from a dropdown, edit its name,
@@ -17,7 +19,9 @@ export function ManagePlayersTab() {
   const [selectedId, setSelectedId] = useState('')
   const [name, setName] = useState('')
   const [teamId, setTeamId] = useState('') // '' = no team
-  const [accountId, setAccountId] = useState('') // '' = no account id
+  const [teamSince, setTeamSince] = useState('') // '' = from now on
+  // null until edited, so a save can't undo changes made in the account list.
+  const [accountEdit, setAccountEdit] = useState<string | null>(null)
   const [profileUrl, setProfileUrl] = useState('')
   const [status, setStatus] = useState<AdminStatus | null>(null)
 
@@ -32,6 +36,9 @@ export function ManagePlayersTab() {
     label: team.name,
   }))
 
+  const selected = players.data?.find((p) => p.id === Number(selectedId))
+  const accountId = accountEdit ?? String(selected?.account_id ?? '')
+
   function selectPlayer(value: string) {
     setSelectedId(value)
     const player = players.data?.find((p) => p.id === Number(value))
@@ -40,7 +47,8 @@ export function ManagePlayersTab() {
     }
     setName(player.name)
     setTeamId(player.team_id === null ? '' : String(player.team_id))
-    setAccountId(player.account_id === null ? '' : String(player.account_id))
+    setTeamSince('')
+    setAccountEdit(null)
     setProfileUrl('')
     setStatus(null)
   }
@@ -57,6 +65,9 @@ export function ManagePlayersTab() {
     const nextTeamId = teamId === '' ? null : Number(teamId)
     if (nextTeamId !== player.team_id) {
       payload.team_id = nextTeamId
+    }
+    if (teamSince !== '') {
+      payload.team_since = fromInputTime(`${teamSince}T00:00`)
     }
     // A profile URL resolves to the account id and wins over the numeric field.
     if (profileUrl.trim() !== '') {
@@ -80,7 +91,9 @@ export function ManagePlayersTab() {
     if (response.ok) {
       setStatus({ kind: 'ok', text: 'Saved' })
       setProfileUrl('')
+      setTeamSince('')
       await players.reload()
+      setAccountEdit(null)
     } else {
       setStatus({ kind: 'error', text: await readError(response) })
     }
@@ -139,9 +152,15 @@ export function ManagePlayersTab() {
             options={teamOptions}
           />
           <AdminField
-            label="Steam account id (id3)"
+            label="On this team since"
+            type="date"
+            value={teamSince}
+            onChange={setTeamSince}
+          />
+          <AdminField
+            label="Main Steam account id (id3)"
             value={accountId}
-            onChange={setAccountId}
+            onChange={setAccountEdit}
             type="number"
             placeholder="e.g. 907057613"
           />
@@ -156,7 +175,20 @@ export function ManagePlayersTab() {
           </button>
         </div>
       )}
+      {selectedId !== '' && (
+        <p>
+          A new team counts from now on. To correct a team for matches already played,
+          set the date they joined it.
+        </p>
+      )}
       <AdminStatusMessage status={status} />
+      {selectedId !== '' && (
+        <PlayerAccountList
+          key={`${selectedId}:${selected?.account_id}`}
+          playerId={Number(selectedId)}
+          onChanged={() => void players.reload()}
+        />
+      )}
 
       <h3>Create player</h3>
       <div className="admin-row">

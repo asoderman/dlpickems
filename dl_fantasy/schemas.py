@@ -1,10 +1,41 @@
-from datetime import datetime
-from typing import ClassVar
+import re
+from datetime import date, datetime
+from typing import Annotated, ClassVar, Literal
+from urllib.parse import urlsplit
+from zoneinfo import available_timezones
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from dl_fantasy.models import Region, Stat, UserRole
 from dl_fantasy.models.match import Match as MatchModel
+
+
+def _deadfrag_url(value: str | None) -> str | None:
+    """These become links in the admin pages, so only allow Deadfrag's site."""
+    if not value:
+        return None
+    # Browsers read "\\" as "/" and drop some whitespace, so they could open another
+    # site than the one checked here. Comparing the whole netloc also rules out
+    # user names and ports.
+    parts = urlsplit(value)
+    if (
+        re.search(r"[\\\s\x00-\x1f]", value)
+        or parts.scheme != "https"
+        or parts.netloc.lower() not in ("deadfrag.com", "www.deadfrag.com")
+    ):
+        raise ValueError("must be an https://www.deadfrag.com link")
+    return value
+
+
+def _timezone(value: str) -> str:
+    if value not in available_timezones():
+        raise ValueError("unknown time zone")
+    return value
+
+
+DeadfragUrl = Annotated[
+    str | None, Field(max_length=256), AfterValidator(_deadfrag_url)
+]
 
 
 class StatEffect(BaseModel):
@@ -82,17 +113,26 @@ class PlayerPatch(BaseModel):
     ``team_id`` and ``account_id`` accept ``null`` to clear the value; omitted
     fields are left untouched by the router (``model_fields_set``). When
     ``steam_profile_url`` is provided, it is resolved to an account id and
-    overrides ``account_id``.
+    overrides ``account_id``. ``team_since`` is when they joined that team, which
+    may be the one they are already on; it defaults to now.
     """
 
     name: str | None = Field(default=None, min_length=1, max_length=32)
     team_id: int | None = None
+    team_since: datetime | None = None
     account_id: int | None = None
     steam_profile_url: str | None = None
 
 
 class TeamPatch(BaseModel):
     name: str = Field(min_length=1, max_length=32)
+
+
+class TeamDetails(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    region: Region | None = None
+    deadfrag_url: DeadfragUrl = None
 
 
 class PlayerSummary(BaseModel):
@@ -109,6 +149,19 @@ class Player(BaseModel):
     name: str
     team_id: int | None
     account_id: int | None
+
+
+class PlayerAccounts(BaseModel):
+    """A player's Steam accounts; the primary one is listed first."""
+
+    account_ids: list[int]
+
+
+class PlayerAccountAdd(BaseModel):
+    """A Steam account id, or a profile URL that resolves to one."""
+
+    account_id: int | None = Field(default=None, gt=0, le=0xFFFFFFFF)
+    steam_profile_url: str | None = None
 
 
 class TeamSummary(BaseModel):
@@ -215,6 +268,29 @@ class PlayerMatchStats(BaseModel):
     net_worth: int
 
 
+class MatchParticipant(BaseModel):
+    """One account in a match, with its hero so an admin can recognise it."""
+
+    account_id: int
+    side: int
+    hero: str | None
+    player_id: int | None
+    player_name: str | None
+    # Picked for this match only, rather than through a linked account.
+    manual: bool
+    kills: int
+    deaths: int
+    assists: int
+    net_worth: int
+
+
+class ParticipantAssign(BaseModel):
+    """Who used an account. ``link`` also makes the account theirs for good."""
+
+    player_id: int | None
+    link: bool = False
+
+
 class MatchSummary(BaseModel):
     id: int
     valve_match_id: int | None
@@ -222,6 +298,8 @@ class MatchSummary(BaseModel):
     team1_name: str
     team2_name: str
     tournament_id: int | None
+    # Accounts without a player; above zero, the match's stats are incomplete.
+    unmatched_accounts: int = 0
 
     @classmethod
     def from_match(cls, match: MatchModel) -> MatchSummary:
@@ -233,6 +311,7 @@ class MatchSummary(BaseModel):
             team1_name=match.team1.name,
             team2_name=match.team2.name,
             tournament_id=match.tournament_id,
+            unmatched_accounts=match.unmatched_accounts,
         )
 
 
@@ -246,6 +325,7 @@ class Match(BaseModel):
     team2_name: str
     tournament_id: int | None
     player_stats: list[PlayerMatchStats] = Field(default_factory=list)
+    participants: list[MatchParticipant] = Field(default_factory=list)
 
 
 class TournamentCreate(BaseModel):
@@ -274,6 +354,8 @@ class TournamentSummary(BaseModel):
     id: int
     name: str
     region: Region | None
+    # Schemes whose saved scores were computed from stats that have since changed.
+    outdated_schemes: list[int] = Field(default_factory=list)
 
 
 class Tournament(BaseModel):
@@ -329,3 +411,120 @@ class UserScoreOut(BaseModel):
     user_team_name: str
     total: float
     breakdown: dict = Field(default_factory=dict)
+
+
+class SyncStatus(BaseModel):
+    started_at: datetime | None = None
+    ok: bool = True
+    message: str = "Not run yet"
+
+
+class StepResult(BaseModel):
+    """What one sync step did."""
+
+    message: str
+
+
+class EventScheduleOut(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    region: Region
+    start_time: str
+    duration_minutes: int
+    timezone: str
+    next_date: date
+    next_number: int
+    active: bool
+    deadfrag_url: str | None
+
+
+class EventSchedulePatch(BaseModel):
+    start_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    duration_minutes: int | None = Field(default=None, ge=30, le=1440)
+    timezone: Annotated[str, AfterValidator(_timezone)] | None = None
+    next_date: date | None = None
+    next_number: int | None = Field(default=None, ge=1)
+    active: bool | None = None
+    deadfrag_url: DeadfragUrl = None
+
+
+class EventCreate(BaseModel):
+    region: Region
+    series_number: int = Field(ge=1)
+    day: date
+
+
+class EventPatch(BaseModel):
+    series_number: int | None = Field(default=None, ge=1)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    deadfrag_url: DeadfragUrl = None
+
+
+class EventSummary(BaseModel):
+    id: int
+    tournament_id: int
+    name: str
+    region: Region
+    series_number: int
+    starts_at: datetime
+    ends_at: datetime
+    last_synced_at: datetime | None
+    deadfrag_url: str | None
+
+
+class CandidateSide(BaseModel):
+    team_id: int | None
+    team_name: str | None
+    deadfrag_url: str | None
+    known_players: int
+    won: bool
+    participants: list[MatchParticipant]
+
+
+class Candidate(BaseModel):
+    valve_match_id: int
+    started_at: datetime
+    duration_s: int
+    state: Literal["ready", "check", "needs_linking", "imported", "removed", "rejected"]
+    notes: list[str]
+    series: int
+    sides: list[CandidateSide]
+
+
+class EventDetail(EventSummary):
+    candidates: list[Candidate] = Field(default_factory=list)
+
+
+class EventApprove(BaseModel):
+    """Matches to import, and ones to never suggest again."""
+
+    match_ids: list[int] = Field(default_factory=list)
+    reject_ids: list[int] = Field(default_factory=list)
+
+
+class Suggestion(BaseModel):
+    id: int
+    kind: Literal["account", "roster"]
+    team_id: int | None
+    team_name: str | None
+    # Account suggestions.
+    account_id: int | None = None
+    steam_name: str | None = None
+    games: int | None = None
+    # The player whose name looks closest, or the player who moved.
+    player_id: int | None = None
+    player_name: str | None = None
+    similarity: float | None = None
+    # Roster suggestions; team_* above is the team they left.
+    to_team_id: int | None = None
+    to_team_name: str | None = None
+    effective_at: datetime | None = None
+    reason: str | None = None
+
+
+class SuggestionApprove(BaseModel):
+    """For an account: an existing player, or a name to create a new one."""
+
+    player_id: int | None = None
+    new_player_name: str | None = Field(default=None, min_length=1, max_length=32)

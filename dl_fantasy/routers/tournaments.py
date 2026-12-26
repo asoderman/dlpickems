@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Match, Tournament
+from dl_fantasy.services import scoring
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
 
@@ -22,6 +23,7 @@ def _load_tournament(db: Session, tournament_id: int) -> Tournament:
         .options(
             selectinload(Tournament.matches).selectinload(Match.team1),
             selectinload(Tournament.matches).selectinload(Match.team2),
+            selectinload(Tournament.matches).selectinload(Match.participants),
         )
     )
     if tournament is None:
@@ -68,8 +70,17 @@ def create_tournament(
 
 
 @router.get("", response_model=list[schemas.TournamentSummary])
-def list_tournaments(db: DbSession) -> list[Tournament]:
-    return list(db.scalars(select(Tournament).order_by(Tournament.id)))
+def list_tournaments(db: DbSession) -> list[schemas.TournamentSummary]:
+    outdated = scoring.outdated_schemes(db)
+    return [
+        schemas.TournamentSummary(
+            id=tournament.id,
+            name=tournament.name,
+            region=tournament.region,
+            outdated_schemes=outdated.get(tournament.id, []),
+        )
+        for tournament in db.scalars(select(Tournament).order_by(Tournament.id))
+    ]
 
 
 @router.get("/{tournament_id}", response_model=schemas.Tournament)

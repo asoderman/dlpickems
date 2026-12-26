@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+from collections import Counter
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -21,11 +23,16 @@ import httpx2
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from dl_fantasy.models import Match, Player, PlayerMatchStats
+from dl_fantasy.models import Match, MatchParticipant
+from dl_fantasy.services import accounts, rosters
 
 DEADLOCK_API_BASE = "https://api.deadlock-api.com"
 # Optional; a key only raises the API rate limits.
 DEADLOCK_API_KEY = os.getenv("DEADLOCK_API_KEY")
+
+# Keeps request URLs and responses to a reasonable size.
+ACCOUNTS_PER_REQUEST = 100
+LOBBIES_PER_REQUEST = 500
 
 SEED_MATCHES_DIR = (
     Path(__file__).resolve().parent.parent.parent / "seed_data" / "matches"
@@ -82,6 +89,80 @@ def fetch_match_metadata(match_id: int) -> dict[str, Any]:
         if not _players(data):
             data = _fetch_match(client, match_id, disable_steam=False)
         return data
+
+
+def _get(client: Any, path: str, params: dict[str, Any]) -> Any:
+    try:
+        response = client.get(f"{DEADLOCK_API_BASE}{path}", params=params)
+        # A search without results is a 404 rather than an empty list.
+        if response.status_code == 404 and "No matches found" in response.text:
+            return []
+        response.raise_for_status()
+        return response.json()
+    except (httpx2.HTTPError, ValueError) as exc:
+        raise DeadlockApiError(f"deadlock-api request failed: {exc}") from exc
+
+
+def fetch_private_lobbies(
+    account_ids: Iterable[int], start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    """Every private lobby in a time range that any of the accounts played in."""
+    ids = sorted(account_ids)
+    found: dict[int, dict[str, Any]] = {}
+    with httpx2.Client(headers=_headers(), timeout=60.0) as client:
+        for offset in range(0, len(ids), ACCOUNTS_PER_REQUEST):
+            params = {
+                "account_ids": ",".join(
+                    map(str, ids[offset : offset + ACCOUNTS_PER_REQUEST])
+                ),
+                "match_mode": "private_lobby",
+                "game_mode": "normal",
+                "min_unix_timestamp": int(start.timestamp()),
+                "max_unix_timestamp": int(end.timestamp()),
+                "include_info": "true",
+                "include_player_info": "true",
+                "include_player_kda": "true",
+                "include_player_final_stats": "true",
+                "order_by": "match_id",
+                "order_direction": "asc",
+                "limit": LOBBIES_PER_REQUEST,
+            }
+            while True:
+                page = _get(client, "/v1/matches/metadata", params)
+                if not isinstance(page, list):
+                    raise DeadlockApiError(f"Unexpected match list: {page!r:.200}")
+                try:
+                    found.update({int(match["match_id"]): match for match in page})
+                except KeyError, TypeError, ValueError:
+                    raise DeadlockApiError("A match in the list has no id") from None
+                if len(page) < LOBBIES_PER_REQUEST:
+                    break
+                params["min_match_id"] = int(page[-1]["match_id"]) + 1
+    return list(found.values())
+
+
+def fetch_steam_names(account_ids: Iterable[int]) -> dict[int, str]:
+    """Current Steam display names; accounts without a profile are left out."""
+    ids = sorted(account_ids)
+    names: dict[int, str] = {}
+    with httpx2.Client(headers=_headers(), timeout=60.0) as client:
+        for offset in range(0, len(ids), ACCOUNTS_PER_REQUEST):
+            batch = ",".join(map(str, ids[offset : offset + ACCOUNTS_PER_REQUEST]))
+            page = _get(client, "/v1/players/steam", {"account_ids": batch})
+            if not isinstance(page, list):
+                raise DeadlockApiError(f"Unexpected profile list: {page!r:.200}")
+            names.update(
+                {int(row["account_id"]): row.get("personaname") or "" for row in page}
+            )
+    return names
+
+
+def fetch_hero_names() -> dict[int, str]:
+    with httpx2.Client(headers=_headers(), timeout=60.0) as client:
+        page = _get(client, "/v1/assets/heroes", {})
+    if not isinstance(page, list):
+        raise DeadlockApiError(f"Unexpected hero list: {page!r:.200}")
+    return {int(hero["id"]): str(hero["name"]) for hero in page}
 
 
 def _players(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -170,7 +251,7 @@ def extract_player_stats(
     return stats
 
 
-def _side(team: Any) -> int:
+def parse_side(team: Any) -> int:
     """Normalize the API's team field (``0``/``1`` or ``"Team0"``/``"Team1"``)."""
     if isinstance(team, bool):
         raise MatchImportError(f"Could not parse team side {team!r}")
@@ -184,7 +265,7 @@ def _side(team: Any) -> int:
     raise MatchImportError(f"Could not parse team side {team!r}")
 
 
-def _parse_start_time(value: Any) -> datetime:
+def parse_start_time(value: Any) -> datetime:
     """Parse the API's start_time, a unix timestamp or an ISO-like datetime string."""
     if isinstance(value, bool):
         raise MatchImportError(f"Unrecognized start_time {value!r}")
@@ -199,50 +280,85 @@ def _parse_start_time(value: Any) -> datetime:
     raise MatchImportError(f"Unrecognized start_time {value!r}")
 
 
-def import_match_data(db: Session, match_id: int, data: dict[str, Any]) -> Match:
-    """Create or update a match plus per-player stats from deadlock-api data.
-
-    Teams are derived from the rosters: each response account_id is looked up
-    on our players and contributes its player's team to one of the two in-game
-    sides. Raises ``MatchImportError`` when a side can't be resolved (missing
-    or unassigned account ids). Does not commit; the caller decides when to
-    commit.
-    """
-    players_in_match = _players(data)
-    if not players_in_match:
-        raise MatchImportError(f"Match {match_id} has no players in the response")
-
-    account_sides: dict[int, int] = {}
-    for player in players_in_match:
-        account_id = player.get("account_id")
-        if account_id is None:
-            continue
-        account_sides[int(account_id)] = _side(player.get("team"))
-
-    players_by_account = {
-        player.account_id: player
-        for player in db.scalars(
-            select(Player).where(Player.account_id.in_(account_sides.keys()))
-        )
-        if player.account_id is not None
+def extract_heroes(match_data: dict[str, Any]) -> dict[int, int]:
+    """Map account_id -> hero_id for the players whose hero is known."""
+    return {
+        int(player["account_id"]): int(player["hero_id"])
+        for player in _players(match_data)
+        if player.get("account_id") is not None and player.get("hero_id")
     }
 
-    # Resolve one team per in-game side from our players' teams.
-    team_by_side: dict[int, int] = {}
-    for account_id, side in account_sides.items():
-        player = players_by_account.get(account_id)
-        if player is None or player.team_id is None:
-            continue
-        previous = team_by_side.get(side)
-        if previous is not None and previous != player.team_id:
+
+def extract_sides(match_data: dict[str, Any]) -> dict[int, int]:
+    """Map account_id -> in-game side (0 or 1)."""
+    return {
+        int(player["account_id"]): parse_side(player.get("team"))
+        for player in _players(match_data)
+        if player.get("account_id") is not None
+    }
+
+
+def majority_team(team_ids: Iterable[int | None]) -> tuple[int | None, int]:
+    """The most common team and its player count; no team when it's a tie."""
+    counts = Counter(team_id for team_id in team_ids if team_id is not None)
+    top = counts.most_common(2)
+    if not top:
+        return None, 0
+    if len(top) == 2 and top[0][1] == top[1][1]:
+        return None, top[0][1]
+    return top[0]
+
+
+def import_match_data(
+    db: Session,
+    match_id: int,
+    data: dict[str, Any],
+    overrides: dict[int, int] | None = None,
+) -> Match:
+    """Create or update a match plus per-player stats from deadlock-api data.
+
+    Each side's team is the one most of its known players were on when the match
+    was played, so a stand-in doesn't matter. ``overrides`` (account_id ->
+    player_id) names players for this match only. Every account is recorded,
+    known or not, so it can be matched to a player later. Raises
+    ``MatchImportError`` when a side can't be resolved. Does not commit; the
+    caller decides when to commit.
+    """
+    account_sides = extract_sides(data)
+    if not account_sides:
+        raise MatchImportError(f"Match {match_id} has no players in the response")
+
+    match = db.scalar(select(Match).where(Match.valve_match_id == match_id))
+    try:
+        date_played = parse_start_time(_start_time(data))
+    except MatchImportError:
+        date_played = datetime.now(UTC)
+
+    manual = dict(overrides or {})
+    if match is not None:
+        for row in match.participants:
+            if (
+                row.manual
+                and row.player_id is not None
+                and row.player_id not in manual.values()
+            ):
+                manual.setdefault(row.account_id, row.player_id)
+    players = accounts.players_for(db, account_sides, manual)
+    team_at = rosters.TeamHistory(db)
+
+    team_by_side: dict[int, int | None] = {}
+    for side in (0, 1):
+        team_by_side[side], known = majority_team(
+            team_at(player, date_played)
+            for account_id, player in players.items()
+            if account_sides[account_id] == side
+        )
+        if team_by_side[side] is None and known:
             raise MatchImportError(
                 f"Match {match_id}: players from multiple league teams on side {side}"
             )
-        team_by_side[side] = player.team_id
 
-    team1_id = team_by_side.get(0)
-    team2_id = team_by_side.get(1)
-    missing_sides = {side for side in (0, 1) if side not in team_by_side}
+    missing_sides = {side for side, team_id in team_by_side.items() if team_id is None}
     if missing_sides:
         unresolved = [
             aid for aid, side in account_sides.items() if side in missing_sides
@@ -251,18 +367,12 @@ def import_match_data(db: Session, match_id: int, data: dict[str, Any]) -> Match
             f"Match {match_id}: could not determine team(s) {sorted(missing_sides)}. "
             f"Assign account ids (players.account_id) for these Steam ids: {unresolved}"
         )
+    team1_id, team2_id = team_by_side[0], team_by_side[1]
     if team1_id == team2_id:
         raise MatchImportError(
             f"Match {match_id}: both sides resolved to the same team"
         )
 
-    start_time = _start_time(data)
-    try:
-        date_played = _parse_start_time(start_time)
-    except MatchImportError:
-        date_played = datetime.now(UTC)
-
-    match = db.scalar(select(Match).where(Match.valve_match_id == match_id))
     if match is None:
         match = Match(
             valve_match_id=match_id,
@@ -271,32 +381,40 @@ def import_match_data(db: Session, match_id: int, data: dict[str, Any]) -> Match
             team2_id=team2_id,
         )
         db.add(match)
-        db.flush()
     else:
         match.date_played = date_played
         match.team1_id = team1_id
         match.team2_id = team2_id
-
-    stats_by_account = extract_player_stats(data)
-    for account_id, stats in stats_by_account.items():
-        player = players_by_account.get(account_id)
-        if player is None:
-            continue
-        row = db.scalar(
-            select(PlayerMatchStats).where(
-                PlayerMatchStats.player_id == player.id,
-                PlayerMatchStats.match_id == match.id,
-            )
-        )
-        if row is None:
-            row = PlayerMatchStats(player_id=player.id, match_id=match.id)
-            db.add(row)
-        row.kills = stats["kills"]
-        row.deaths = stats["deaths"]
-        row.assists = stats["assists"]
-        row.player_damage = stats["player_damage"]
-        row.healing = stats["healing"]
-        row.net_worth = stats["net_worth"]
-
     db.flush()
+
+    record_participants(db, match, data, overrides)
     return match
+
+
+def record_participants(
+    db: Session,
+    match: Match,
+    data: dict[str, Any],
+    overrides: dict[int, int] | None = None,
+) -> None:
+    """Store every account in the match, then derive the players' stats."""
+    heroes = extract_heroes(data)
+    existing = {row.account_id: row for row in match.participants}
+    stats_by_account = extract_player_stats(data)
+    for account_id, side in extract_sides(data).items():
+        row = existing.get(account_id)
+        if row is None:
+            row = MatchParticipant(match_id=match.id, account_id=account_id)
+            db.add(row)
+        row.side = side
+        row.hero_id = heroes.get(account_id, row.hero_id)
+        for stat, value in stats_by_account[account_id].items():
+            setattr(row, stat, value)
+        if overrides and account_id in overrides:
+            row.player_id = overrides[account_id]
+            row.manual = True
+        elif overrides and row.manual and row.player_id in overrides.values():
+            row.manual = False  # they were now picked for another account
+    db.flush()
+    db.expire(match, ["participants"])
+    accounts.apply_participants(db, match)

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 class Region(StrEnum):
     NA = "NA"
     EU = "EU"
-    OCE = "OCE"
+    APAC = "APAC"
 
 
 class Tournament(Base):
@@ -24,7 +24,7 @@ class Tournament(Base):
 
     A Tournament only groups Matches under a name and a region; it has no
     standings of its own. "No region" is stored as SQL NULL -- only the real
-    regions (NA, EU, OCE) are enum values.
+    regions (NA, EU, APAC) are enum values.
     """
 
     __tablename__: str = "tournaments"

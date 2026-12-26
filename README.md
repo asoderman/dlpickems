@@ -46,6 +46,33 @@ uv run python scripts/insert_players.py
 
 See the docstring in each script for more details.
 
+## Night Shift automation
+
+`scripts/sync.py` finds Deadlock Night Shift matches on
+[deadlock-api.com](https://deadlock-api.com), creates upcoming events, and suggests
+Steam account links and roster changes. The **Review** tab has a separate button for
+each of those steps; the script runs all of them. Everything waits in the admin **Review** tab until an admin
+approves it.
+
+```sh
+uv run python scripts/sync.py          # does nothing unless a sync is due
+uv run python scripts/sync.py --force  # run every step now
+```
+
+To run it automatically, call it every 10 minutes, e.g. with `crontab -e`:
+
+```cron
+*/10 * * * * cd /path/to/dl_fantasy && .venv/bin/python scripts/sync.py
+```
+
+- Matches are found through linked Steam accounts, so link a few players on each
+  team first, and set each team's region under Manage Teams.
+- Only private lobbies that start inside an event's window are offered. The
+  windows are under "Schedule and past events" in the Review tab.
+- Teams scrim in private lobbies too. The API doesn't label them, so compare the
+  list with the linked Deadfrag bracket before importing.
+- Deadfrag's terms forbid automated access: link to it, never fetch from it.
+
 ## Game assets
 
 All assets belong to Valve.

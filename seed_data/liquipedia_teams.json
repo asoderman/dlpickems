@@ -2,34 +2,88 @@
   {
     "team": "Buff Enjoyers",
     "players": [
-      {"name": "cosmetical", "account_id": null},
-      {"name": "Hoot", "account_id": null},
-      {"name": "lystic", "account_id": null},
-      {"name": "obikym", "account_id": null},
-      {"name": "vraic", "account_id": null},
-      {"name": "Zerggy", "account_id": null}
+      {
+        "name": "cosmetical",
+        "account_id": null
+      },
+      {
+        "name": "Hoot",
+        "account_id": null
+      },
+      {
+        "name": "lystic",
+        "account_id": null
+      },
+      {
+        "name": "obikym",
+        "account_id": null
+      },
+      {
+        "name": "vraic",
+        "account_id": null
+      },
+      {
+        "name": "Zerggy",
+        "account_id": null
+      }
     ]
   },
   {
     "team": "Cloud9",
     "players": [
-      {"name": "AVG", "account_id": 271562520},
-      {"name": "JonJon", "account_id": 244109796},
-      {"name": "League", "account_id": 1477660209},
-      {"name": "Lomein", "account_id": 1164034146},
-      {"name": "Saiah", "account_id": 25821887},
-      {"name": "Zeno", "account_id": 1730032433}
+      {
+        "name": "AVG",
+        "account_id": 271562520
+      },
+      {
+        "name": "JonJon",
+        "account_id": 244109796
+      },
+      {
+        "name": "League",
+        "account_id": 1477660209
+      },
+      {
+        "name": "Lomein",
+        "account_id": 1164034146
+      },
+      {
+        "name": "Saiah",
+        "account_id": 25821887
+      },
+      {
+        "name": "Zeno",
+        "account_id": 1730032433
+      }
     ]
   },
   {
     "team": "YFP",
     "players": [
-      {"name": "Braeden", "account_id": 225764206},
-      {"name": "Goober", "account_id": 1285605078},
-      {"name": "Lefaa", "account_id": 114943410},
-      {"name": "zirbzy", "account_id": null},
-      {"name": "Calculator", "account_id": null},
-      {"name": "Rocaine", "account_id": null}
+      {
+        "name": "Braeden",
+        "account_id": 225764206
+      },
+      {
+        "name": "Goober",
+        "account_id": 1285605078
+      },
+      {
+        "name": "Lefaa",
+        "account_id": 114943410
+      },
+      {
+        "name": "zirbzy",
+        "account_id": null
+      },
+      {
+        "name": "Calculator",
+        "account_id": null
+      },
+      {
+        "name": "Rocaine",
+        "account_id": null
+      }
     ]
   }
 ]

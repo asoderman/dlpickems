@@ -1,0 +1,241 @@
+"""Weekly Night Shift events and the time windows their matches start in."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from dl_fantasy.models import EventSchedule, Region, Tournament, TournamentEvent
+from dl_fantasy.services.rosters import as_utc
+
+CREATE_AHEAD = timedelta(days=21)
+# How far behind a schedule may be before its date is taken for a mistake.
+CATCH_UP = timedelta(days=28)
+WEEK = timedelta(days=7)
+
+REGION_NAMES = {
+    Region.NA: "North America",
+    Region.EU: "Europe",
+    Region.APAC: "Asia-Pacific",
+}
+
+# Region -> (start, minutes, next date, next number). Windows run past the
+# second round so they include the finals.
+_DEFAULTS = {
+    Region.APAC: ("04:00", 300, date(2027, 1, 8), 8),
+    Region.EU: ("16:00", 300, date(2027, 1, 6), 70),
+    Region.NA: ("19:00", 300, date(2027, 1, 6), 70),
+}
+
+
+class ScheduleError(ValueError):
+    """The requested change to an event or schedule is not possible."""
+
+
+def ensure_schedules(db: Session) -> None:
+    """Create any region's missing schedule. Never overwrites admin edits."""
+    existing = set(db.scalars(select(EventSchedule.region)))
+    for region, (start, minutes, next_date, number) in _DEFAULTS.items():
+        if region not in existing:
+            db.add(
+                EventSchedule(
+                    region=region,
+                    start_time=start,
+                    duration_minutes=minutes,
+                    timezone="America/New_York",
+                    next_date=next_date,
+                    next_number=number,
+                    deadfrag_url=(
+                        "https://www.deadfrag.com/events/"
+                        f"deadlock-night-shift-{region.value.lower()}"
+                    ),
+                )
+            )
+    db.commit()
+
+
+def get_schedule(db: Session, region: Region) -> EventSchedule:
+    schedule = db.scalar(select(EventSchedule).where(EventSchedule.region == region))
+    if schedule is None:
+        raise ScheduleError(f"No schedule for {region.value}")
+    return schedule
+
+
+def event_name(region: Region, number: int) -> str:
+    return f"Deadlock Night Shift #{number} - {REGION_NAMES[region]}"
+
+
+def window(schedule: EventSchedule, day: date) -> tuple[datetime, datetime]:
+    """The UTC start and end of an event held on a local date."""
+    start = datetime.combine(
+        day, time.fromisoformat(schedule.start_time), ZoneInfo(schedule.timezone)
+    ).astimezone(UTC)
+    return start, start + timedelta(minutes=schedule.duration_minutes)
+
+
+def local_date(schedule: EventSchedule, event: TournamentEvent) -> date:
+    return as_utc(event.starts_at).astimezone(ZoneInfo(schedule.timezone)).date()
+
+
+def create_event(
+    db: Session, region: Region, number: int, day: date
+) -> TournamentEvent:
+    """Add an event, reusing a tournament that already has its name."""
+    schedule = get_schedule(db, region)
+    if db.scalar(
+        select(TournamentEvent.id).where(
+            TournamentEvent.region == region, TournamentEvent.series_number == number
+        )
+    ):
+        raise ScheduleError(f"{event_name(region, number)} already exists")
+    name = event_name(region, number)
+    tournament = db.scalar(select(Tournament).where(Tournament.name == name))
+    if tournament is None:
+        tournament = Tournament(name=name, region=region)
+        db.add(tournament)
+        db.flush()
+    starts_at, ends_at = window(schedule, day)
+    event = TournamentEvent(
+        tournament_id=tournament.id,
+        region=region,
+        series_number=number,
+        starts_at=starts_at,
+        ends_at=ends_at,
+    )
+    db.add(event)
+    db.flush()
+    return event
+
+
+def outdated_regions(db: Session, now: datetime) -> list[Region]:
+    """Regions whose next date is so old that no events are created for them."""
+    return [
+        schedule.region
+        for schedule in db.scalars(select(EventSchedule).where(EventSchedule.active))
+        if window(schedule, schedule.next_date)[0] < now - CATCH_UP
+    ]
+
+
+def ensure_upcoming(db: Session, now: datetime) -> int:
+    """Create events due to start soon. Returns how many were added."""
+    created = 0
+    outdated = outdated_regions(db, now)
+    for schedule in db.scalars(select(EventSchedule).where(EventSchedule.active)).all():
+        if schedule.region in outdated:
+            continue
+        while window(schedule, schedule.next_date)[0] <= now + CREATE_AHEAD:
+            exists = db.scalar(
+                select(TournamentEvent.id).where(
+                    TournamentEvent.region == schedule.region,
+                    TournamentEvent.series_number == schedule.next_number,
+                )
+            )
+            if exists is None:
+                create_event(
+                    db, schedule.region, schedule.next_number, schedule.next_date
+                )
+                created += 1
+            schedule.next_number += 1
+            schedule.next_date += WEEK
+    db.flush()
+    return created
+
+
+def _upcoming(db: Session, region: Region, after: datetime) -> list[TournamentEvent]:
+    return list(
+        db.scalars(
+            select(TournamentEvent)
+            .where(TournamentEvent.region == region, TournamentEvent.starts_at >= after)
+            .order_by(TournamentEvent.starts_at)
+        )
+    )
+
+
+def _with_later(
+    db: Session, schedule: EventSchedule, event: TournamentEvent
+) -> tuple[list[TournamentEvent], bool]:
+    """The event and the weekly ones after it, and whether it is a weekly one.
+
+    Events on or after ``next_date`` were added by hand, ahead of the schedule, so
+    they neither move with it nor move it.
+    """
+    if local_date(schedule, event) >= schedule.next_date:
+        return [event], False
+    return [
+        later
+        for later in _upcoming(db, event.region, event.starts_at)
+        if local_date(schedule, later) < schedule.next_date
+    ], True
+
+
+def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
+    """No event that week: move it and every later one back by a week."""
+    if as_utc(event.starts_at) <= now:
+        raise ScheduleError("That event has already started")
+    schedule = get_schedule(db, event.region)
+    events, weekly = _with_later(db, schedule, event)
+    for later in events:
+        later.starts_at, later.ends_at = (
+            _shift_week(value, schedule.timezone)
+            for value in (later.starts_at, later.ends_at)
+        )
+    if weekly:
+        schedule.next_date += WEEK
+    db.flush()
+
+
+def _shift_week(value: datetime, timezone: str) -> datetime:
+    """Add a week in local time, so the clock time survives daylight saving."""
+    local = as_utc(value).astimezone(ZoneInfo(timezone))
+    return (local + WEEK).astimezone(UTC)
+
+
+def renumber(db: Session, event: TournamentEvent, number: int, now: datetime) -> None:
+    """Change an event's number; for an upcoming one, later events follow."""
+    delta = number - event.series_number
+    if delta == 0:
+        return
+    events = [event]
+    if as_utc(event.starts_at) > now:
+        schedule = get_schedule(db, event.region)
+        events, weekly = _with_later(db, schedule, event)
+        if weekly:
+            schedule.next_number += delta
+    moving = {row.id for row in events}
+    targets = {row.series_number + delta for row in events}
+    names = {event_name(event.region, target) for target in targets}
+    taken = db.scalar(
+        select(TournamentEvent.id).where(
+            TournamentEvent.region == event.region,
+            TournamentEvent.series_number.in_(targets),
+            TournamentEvent.id.not_in(moving),
+        )
+    ) or db.scalar(
+        select(Tournament.id).where(
+            Tournament.name.in_(names),
+            Tournament.id.not_in([row.tournament_id for row in events]),
+        )
+    )
+    if taken:
+        raise ScheduleError("Another event already has that number")
+    # Furthest first, so no two rows share a number along the way.
+    for row in sorted(events, key=lambda e: e.series_number, reverse=delta > 0):
+        old_name = event_name(row.region, row.series_number)
+        row.series_number += delta
+        if row.tournament.name == old_name:
+            row.tournament.name = event_name(row.region, row.series_number)
+        db.flush()
+
+
+def reschedule_upcoming(
+    db: Session, schedule: EventSchedule, now: datetime, old: EventSchedule
+) -> None:
+    """Apply an edited slot to upcoming events, except ones with their own times."""
+    for event in _upcoming(db, schedule.region, now):
+        day = local_date(old, event)
+        if (as_utc(event.starts_at), as_utc(event.ends_at)) == window(old, day):
+            event.starts_at, event.ends_at = window(schedule, day)
+    db.flush()

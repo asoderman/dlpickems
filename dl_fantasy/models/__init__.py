@@ -14,6 +14,20 @@ from dl_fantasy.models.scoring import (
 )
 from dl_fantasy.models.team import Team
 from dl_fantasy.models.tournament import Region, Tournament
+from dl_fantasy.models.tracking import (
+    CandidateRejection,
+    EventSchedule,
+    MatchCandidate,
+    MatchParticipant,
+    PlayerAccount,
+    ReviewItem,
+    ReviewKind,
+    ReviewStatus,
+    RosterChange,
+    SyncRun,
+    TeamDetails,
+    TournamentEvent,
+)
 from dl_fantasy.models.user import User, UserRole
 from dl_fantasy.models.user_team import UserTeam, UserTeamPlayer
 
@@ -22,16 +36,28 @@ __all__ = [
     "HEAVY_DIVISOR",
     "HEAVY_STATS",
     "Base",
+    "CandidateRejection",
+    "EventSchedule",
     "Item",
     "ItemEffect",
     "Match",
+    "MatchCandidate",
+    "MatchParticipant",
     "Player",
+    "PlayerAccount",
     "PlayerMatchStats",
     "Region",
+    "ReviewItem",
+    "ReviewKind",
+    "ReviewStatus",
+    "RosterChange",
     "ScoringScheme",
     "Stat",
+    "SyncRun",
     "Team",
+    "TeamDetails",
     "Tournament",
+    "TournamentEvent",
     "User",
     "UserRole",
     "UserScore",

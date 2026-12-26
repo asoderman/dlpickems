@@ -10,6 +10,7 @@ from dl_fantasy.base import Base
 if TYPE_CHECKING:
     from dl_fantasy.models.player_match_stats import PlayerMatchStats
     from dl_fantasy.models.team import Team
+    from dl_fantasy.models.tracking import PlayerAccount
     from dl_fantasy.models.user_team import UserTeam, UserTeamPlayer
 
 
@@ -23,8 +24,9 @@ class Player(Base):
         ForeignKey("teams.id", ondelete="SET NULL"),
         nullable=True,
     )
-    # The Steam account id (deadlock-api.com `account_id`, a u32 Steam id3) used
-    # to attribute match stats to this player. Unique when assigned so two
+    # The player's main Steam account id (deadlock-api.com `account_id`, a u32
+    # Steam id3). Stats are matched through `accounts`, which holds this one and
+    # any others; change both with `services.accounts`. Unique when assigned so two
     # players can't claim the same account; nullable rows never collide because
     # SQLite and PostgreSQL both allow multiple NULLs in a unique column.
     account_id: Mapped[int | None] = mapped_column(
@@ -41,6 +43,10 @@ class Player(Base):
     user_team_players: Mapped[list[UserTeamPlayer]] = relationship(
         back_populates="player",
         passive_deletes=True,
+    )
+
+    accounts: Mapped[list[PlayerAccount]] = relationship(
+        back_populates="player", passive_deletes=True
     )
 
     @property

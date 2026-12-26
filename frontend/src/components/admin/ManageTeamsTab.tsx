@@ -6,6 +6,7 @@ import { AdminSelect } from './AdminSelect'
 import { AdminTable } from './AdminTable'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { readError, type AdminStatus } from './error'
+import { TeamDetailsForm } from './TeamDetailsForm'
 
 /**
  * Admin tab for managing teams: pick one from a dropdown, rename it, view its
@@ -122,6 +123,7 @@ export function ManageTeamsTab() {
             </button>
           </div>
           <AdminStatusMessage status={status} />
+          <TeamDetailsForm key={selectedTeam.id} teamId={selectedTeam.id} />
 
           <h3>Roster</h3>
           {roster.length === 0 ? (

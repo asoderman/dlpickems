@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import Team
+from dl_fantasy.models import Team, TeamDetails
 
 router = APIRouter(prefix="/teams", tags=["teams"])
 
@@ -80,3 +80,25 @@ def get_team(team_id: int, db: DbSession) -> Team:
             status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
         )
     return team
+
+
+@router.get("/{team_id}/details", response_model=schemas.TeamDetails)
+def get_team_details(team_id: int, db: DbSession) -> TeamDetails:
+    _ = get_team(team_id, db)
+    return db.get(TeamDetails, team_id) or TeamDetails(team_id=team_id)
+
+
+@router.put("/{team_id}/details", response_model=schemas.TeamDetails)
+def set_team_details(
+    team_id: int, payload: schemas.TeamDetails, db: DbSession
+) -> TeamDetails:
+    """Set the region and Deadfrag page used when reviewing events."""
+    _ = get_team(team_id, db)
+    details = db.get(TeamDetails, team_id)
+    if details is None:
+        details = TeamDetails(team_id=team_id)
+        db.add(details)
+    details.region = payload.region
+    details.deadfrag_url = payload.deadfrag_url
+    db.commit()
+    return details

@@ -161,6 +161,31 @@ def load_stats_for_matches(
     return stats_by_player, names
 
 
+def outdated_schemes(db: Session) -> dict[int, list[int]]:
+    """Tournament id -> schemes whose saved scores no longer match the stats.
+
+    Each score keeps a snapshot of the stats it used, so changes from linking an
+    account or adding a match show up here. Scores are never recomputed on their
+    own, because that would use today's lineups for a finished tournament.
+    """
+    current: dict[int, dict[int, list[Pms]]] = {}
+    outdated: dict[int, set[int]] = {}
+    for score in db.scalars(select(UserScore)):
+        tournament_id = score.tournament_id
+        if tournament_id not in current:
+            match_ids = db.scalars(
+                select(Match.id).where(Match.tournament_id == tournament_id)
+            )
+            current[tournament_id], _ = load_stats_for_matches(db, list(match_ids))
+        if any(
+            aggregate_stats(current[tournament_id].get(entry["player_id"], []))
+            != entry["stats"]
+            for entry in score.breakdown.get("players", [])
+        ):
+            outdated.setdefault(tournament_id, set()).add(score.scoring_scheme_id)
+    return {tid: sorted(schemes) for tid, schemes in outdated.items()}
+
+
 def _score_with_items(
     player_id: int,
     items: list[Item],

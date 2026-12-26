@@ -16,8 +16,8 @@ Reads the JSON produced by fetch_liquipedia.py (an array of team records):
 Each player may be a plain name string (no account id) or an object with an
 optional ``account_id`` (a Steam id3 used to attribute match stats). For each
 record it upserts the team (get-or-create by unique name) and upserts each
-player linked to it, setting the account id when provided. Re-runs are
-idempotent.
+player linked to it, linking the account id when provided. Re-runs are
+idempotent and leave players who have since changed teams where they are.
 """
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ from pathlib import Path
 from sqlalchemy import select
 
 from dl_fantasy.db import SessionLocal, create_tables
-from dl_fantasy.models import Player, Team
+from dl_fantasy.models import Player, RosterChange, Team
+from dl_fantasy.services import accounts
 
 DEFAULT_JSON = (
     Path(__file__).resolve().parent.parent / "seed_data" / "liquipedia_teams.json"
@@ -57,15 +58,27 @@ def upsert_team(session, name: str) -> Team:
 
 
 def upsert_player(session, name: str, team: Team, account_id: int | None) -> Player:
-    """Return the player with `name` on `team`, creating it if it does not exist."""
+    """Return the player this entry is about, creating them on `team` if new.
+
+    Someone who has moved since the file was made keeps their current team.
+    """
+    if account_id is not None:
+        player = accounts.owners(session, [account_id]).get(account_id)
+        if player is not None:
+            return player
     player = session.scalar(
         select(Player).where(Player.name == name, Player.team_id == team.id)
+    ) or session.scalar(
+        select(Player)
+        .join(RosterChange, RosterChange.player_id == Player.id)
+        .where(Player.name == name, RosterChange.from_team_id == team.id)
     )
     if player is None:
-        player = Player(name=name, team_id=team.id, account_id=account_id)
+        player = Player(name=name, team_id=team.id)
         session.add(player)
-    elif account_id is not None and player.account_id != account_id:
-        player.account_id = account_id
+        session.flush()
+    if account_id is not None:
+        accounts.link_account(session, player, account_id, primary=True)
     return player
 
 

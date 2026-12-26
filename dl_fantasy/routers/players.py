@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -6,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import Player, Team
-from dl_fantasy.services import steam_ids
+from dl_fantasy.models import Player, PlayerAccount, Team
+from dl_fantasy.services import accounts, rosters, steam_ids
 
 router = APIRouter(prefix="/players", tags=["players"])
 
@@ -25,10 +26,11 @@ def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
             status_code=status.HTTP_409_CONFLICT,
             detail="Account id is already assigned to another player",
         )
-    player = Player(
-        name=payload.name, team_id=payload.team_id, account_id=payload.account_id
-    )
+    player = Player(name=payload.name, team_id=payload.team_id)
     db.add(player)
+    db.flush()
+    if payload.account_id is not None:
+        accounts.link_account(db, player, payload.account_id, primary=True)
     db.commit()
     db.refresh(player)
     return player
@@ -42,6 +44,7 @@ def update_player(
 
     Only fields present in the request are applied, so an explicit ``null``
     team_id/account_id clears the value while an omitted field is untouched.
+    A new account becomes the main one and earlier accounts stay linked.
     """
     player = db.get(Player, player_id)
     if player is None:
@@ -52,12 +55,24 @@ def update_player(
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
         player.name = payload.name
-    if "team_id" in fields:
-        if payload.team_id is not None and db.get(Team, payload.team_id) is None:
+    since = payload.team_since
+    if since is not None and rosters.as_utc(since) > datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The team date can't be in the future",
+        )
+    if "team_id" in fields or since is not None:
+        team_id = payload.team_id if "team_id" in fields else player.team_id
+        if team_id is not None and db.get(Team, team_id) is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
             )
-        player.team_id = payload.team_id
+        rosters.change_team(
+            db,
+            player,
+            team_id,
+            effective_at=None if since is None else rosters.as_utc(since),
+        )
     if "account_id" in fields:
         if payload.account_id is not None and _account_id_taken(
             db, payload.account_id, player_id
@@ -66,22 +81,20 @@ def update_player(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Account id is already assigned to another player",
             )
-        player.account_id = payload.account_id
+        if payload.account_id is not None:
+            accounts.link_account(db, player, payload.account_id, primary=True)
+        elif player.account_id is not None:
+            accounts.unlink_account(db, player, player.account_id)
     if "steam_profile_url" in fields and payload.steam_profile_url is not None:
         profile_url = payload.steam_profile_url.strip()
         if profile_url:
-            try:
-                account_id = steam_ids.resolve_steam_profile_url(profile_url)
-            except steam_ids.SteamUrlError as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-                ) from None
+            account_id = _resolve_profile_url(profile_url)
             if _account_id_taken(db, account_id, player_id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Account id is already assigned to another player",
                 )
-            player.account_id = account_id
+            accounts.link_account(db, player, account_id, primary=True)
 
     db.commit()
     db.refresh(player)
@@ -91,10 +104,71 @@ def update_player(
 def _account_id_taken(
     db: Session, account_id: int, exclude_player_id: int | None = None
 ) -> bool:
-    query = select(Player.id).where(Player.account_id == account_id)
+    query = select(PlayerAccount.id).where(PlayerAccount.account_id == account_id)
     if exclude_player_id is not None:
-        query = query.where(Player.id != exclude_player_id)
+        query = query.where(PlayerAccount.player_id != exclude_player_id)
     return db.scalar(query) is not None
+
+
+def _resolve_profile_url(url: str) -> int:
+    try:
+        return steam_ids.resolve_steam_profile_url(url)
+    except steam_ids.SteamUrlError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from None
+
+
+def _accounts_of(db: Session, player: Player) -> schemas.PlayerAccounts:
+    ids = db.scalars(
+        select(PlayerAccount.account_id)
+        .where(PlayerAccount.player_id == player.id)
+        .order_by(PlayerAccount.id)
+    )
+    return schemas.PlayerAccounts(
+        account_ids=sorted(ids, key=lambda aid: aid != player.account_id)
+    )
+
+
+@router.get("/{player_id}/accounts", response_model=schemas.PlayerAccounts)
+def list_player_accounts(player_id: int, db: DbSession) -> schemas.PlayerAccounts:
+    return _accounts_of(db, get_player(player_id, db))
+
+
+@router.post("/{player_id}/accounts", response_model=schemas.PlayerAccounts)
+def add_player_account(
+    player_id: int, payload: schemas.PlayerAccountAdd, db: DbSession
+) -> schemas.PlayerAccounts:
+    """Link another Steam account; matches it already played are filled in."""
+    player = get_player(player_id, db)
+    url = (payload.steam_profile_url or "").strip()
+    account_id = _resolve_profile_url(url) if url else payload.account_id
+    if account_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Enter a Steam account id or profile URL",
+        )
+    try:
+        accounts.link_account(db, player, account_id)
+    except accounts.AccountTakenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from None
+    db.commit()
+    return _accounts_of(db, player)
+
+
+@router.delete(
+    "/{player_id}/accounts/{account_id}", response_model=schemas.PlayerAccounts
+)
+def remove_player_account(
+    player_id: int, account_id: int, db: DbSession
+) -> schemas.PlayerAccounts:
+    """Unlink an account, removing the stats it brought to this player."""
+    player = get_player(player_id, db)
+    accounts.unlink_account(db, player, account_id)
+    db.commit()
+    return _accounts_of(db, player)
 
 
 @router.get("", response_model=list[schemas.Player])

@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from dl_fantasy.models.player_match_stats import PlayerMatchStats
     from dl_fantasy.models.team import Team
     from dl_fantasy.models.tournament import Tournament
+    from dl_fantasy.models.tracking import MatchParticipant
 
 
 class Match(Base):
@@ -51,6 +52,16 @@ class Match(Base):
     player_match_stats: Mapped[list[PlayerMatchStats]] = relationship(
         back_populates="match", passive_deletes=True
     )
+
+    # Every account that played, including ones we can't name yet.
+    participants: Mapped[list[MatchParticipant]] = relationship(
+        back_populates="match", passive_deletes=True
+    )
+
+    @property
+    def unmatched_accounts(self) -> int:
+        """How many accounts have no player; their stats are not scored yet."""
+        return sum(1 for row in self.participants if row.player_id is None)
 
     @override
     def __repr__(self) -> str:

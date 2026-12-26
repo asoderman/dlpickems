@@ -12,13 +12,27 @@ The data layer of the application.
   (test or synthetic ones) don't have a real id. A Match belongs to at most one
   Tournament.
 - **Tournament** (`tournament.py`) — a competitive tournament that Matches are
-  grouped under. It only has a name and an optional region (NA, EU, OCE; "no
+  grouped under. It only has a name and an optional region (NA, EU, APAC; "no
   region" is stored as NULL).
 - **PlayerMatchStats** (`player_match_stats.py`) — a per-player, per-match
   record. When a match is entered, each Player who participated gets one of
   these. It doubles as the snapshot of who played in that match (useful because
   players move teams), and will later hold how each player performed. A Player
   gets at most one of these per match.
+- **PlayerAccount** (`tracking.py`) — a Steam account a Player uses. A Player can
+  have several, and stats from any of them count.
+- **MatchParticipant** (`tracking.py`) — one of the accounts in an imported match,
+  with its hero and stats, whether or not we know the Player. PlayerMatchStats is
+  derived from these.
+- **RosterChange** (`tracking.py`) — a dated move between Teams, so matches from
+  before a move keep their original Teams.
+- **TeamDetails** (`tracking.py`) — a Team's region and Deadfrag link.
+- **EventSchedule** / **TournamentEvent** (`tracking.py`) — a region's weekly slot,
+  and the time window of one Tournament.
+- **MatchCandidate** (`tracking.py`) — a private lobby found by the sync. Most are
+  scrims; it becomes a Match only when an admin approves it.
+- **ReviewItem** (`tracking.py`) — a suggested account link or roster change.
+- **SyncRun** (`tracking.py`) — the outcome of one search for matches.
 - **User** (`user.py`) — someone using the website. Users have a username and a
   role (admin or standard).
 - **UserTeam** (`user_team.py`) — a user's fantasy/draft lineup: a collection

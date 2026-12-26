@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Match, MatchSummary } from '../../types'
+import type { Match, MatchSummary, ParticipantAssign, Player } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminTable } from './AdminTable'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { readError, type AdminStatus } from './error'
 import { matchSummaryColumns } from './MatchSummaryColumns'
+import { ParticipantTable } from './ParticipantTable'
+import { errorStatus, send } from './request'
 
 /**
  * Admin tab for matches: import a match by Valve id and inspect its stats,
@@ -13,6 +15,7 @@ import { matchSummaryColumns } from './MatchSummaryColumns'
  */
 export function ManageMatchesTab() {
   const matches = useListFetch<MatchSummary[]>('/matches')
+  const players = useListFetch<Player[]>('/players')
 
   const [matchId, setMatchId] = useState('')
   const [importStatus, setImportStatus] = useState<AdminStatus | null>(null)
@@ -44,6 +47,18 @@ export function ManageMatchesTab() {
       setViewed((await response.json()) as Match)
     } else {
       setImportStatus({ kind: 'error', text: await readError(response) })
+    }
+  }
+
+  async function assign(match: Match, accountId: number, choice: ParticipantAssign) {
+    try {
+      setViewed(
+        await send<Match>('PUT', `/matches/${match.id}/participants/${accountId}`, choice),
+      )
+      setImportStatus({ kind: 'ok', text: 'Player updated' })
+      await matches.reload()
+    } catch (error) {
+      setImportStatus(errorStatus(error))
     }
   }
 
@@ -83,6 +98,16 @@ export function ManageMatchesTab() {
             rows={viewed.player_stats}
             rowKey={(stats) => stats.id}
           />
+          {[0, 1].map((side) => (
+            <div key={side}>
+              <h4>{side === 0 ? viewed.team1_name : viewed.team2_name} accounts</h4>
+              <ParticipantTable
+                participants={viewed.participants.filter((row) => row.side === side)}
+                players={players.data ?? []}
+                onAssign={(accountId, choice) => void assign(viewed, accountId, choice)}
+              />
+            </div>
+          ))}
         </div>
       )}
 
