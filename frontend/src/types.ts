@@ -110,12 +110,25 @@ export type TestScoreResult = {
   players: TestPlayerScore[]
 }
 
+/** How a player did in one match. */
+export type RecentMatch = {
+  match_id: number
+  date_played: string
+  hero_id: number | null
+  hero: string | null
+  kills: number
+  deaths: number
+  assists: number
+}
+
 export type DraftPlayer = {
   id: number
   name: string
   team_id: number | null
   price: number
   items: Item[]
+  /** Up to three, newest first. */
+  recent_matches: RecentMatch[]
 }
 
 export type DraftOffer = {

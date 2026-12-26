@@ -1,3 +1,4 @@
+import { apiFetch } from '../../api'
 import { readError, type AdminStatus } from './error'
 
 /** Send JSON and return the parsed body, or throw an Error with the API's message. */
@@ -6,7 +7,7 @@ export async function send<T>(
   url: string,
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

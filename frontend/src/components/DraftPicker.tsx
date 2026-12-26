@@ -1,8 +1,10 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { heroIconUrl } from '../heroIcons'
 import { ItemBadges } from './ItemBadges'
 import { ItemTooltip } from './ItemTooltip'
 import { Placeholder } from './Placeholder'
-import type { DraftPlayer, Item, ScoringScheme } from '../types'
+import type { DraftPlayer, Item, RecentMatch, ScoringScheme } from '../types'
 import './DraftPicker.css'
 
 /** In-game item category colours used for the selection medallions. */
@@ -153,11 +155,6 @@ function SelectionMedallion({
         </span>
         <span className={nameClass}>{player.name}</span>
       </button>
-      <ItemBadges
-        items={player.items}
-        className="medallion__items"
-        onHover={setHoveredItem}
-      />
       {hoveredItem !== null ? (
         <div
           className="medallion__item-tooltip"
@@ -167,14 +164,104 @@ function SelectionMedallion({
           <ItemTooltip item={hoveredItem} scheme={scheme} />
         </div>
       ) : (
-        <div className="medallion__tooltip" role="tooltip">
-          <strong>{player.name}</strong>
-          <span>{teamName ?? 'Free Agent'}</span>
+        <div className="medallion__tooltip">
+          <Link to={`/players/${player.id}`}>
+            <strong>{player.name}</strong>
+          </Link>
+          {player.team_id !== null ? (
+            <Link to={`/teams/${player.team_id}`}>
+              {teamName ?? 'Unknown Team'}
+            </Link>
+          ) : (
+            <span>Free Agent</span>
+          )}
           <span>Price: {player.price}</span>
           {player.items.length === 0 && <span>No items</span>}
+          <RecentPerformance
+            playerId={player.id}
+            matches={player.recent_matches}
+          />
         </div>
       )}
+      {/* After the tooltip, so Tab reaches its links before an item replaces it. */}
+      <ItemBadges
+        items={player.items}
+        className="medallion__items"
+        onHover={setHoveredItem}
+      />
     </div>
+  )
+}
+
+type RecentPerformanceProps = { playerId: number; matches: RecentMatch[] }
+
+/** The player's latest matches: date, hero and kills / deaths / assists. */
+function RecentPerformance({ playerId, matches }: RecentPerformanceProps) {
+  return (
+    <div className="recent-performance">
+      <Link
+        to={`/players/${playerId}/matches`}
+        className="recent-performance__title"
+      >
+        Recent Performance
+      </Link>
+      {matches.length === 0 ? (
+        <span>No recent matches</span>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Hero</th>
+              <th scope="col">K / D / A</th>
+            </tr>
+          </thead>
+          <tbody>
+            {matches.map((match) => (
+              <tr key={match.match_id}>
+                <td>
+                  {/* Stretched over the whole row by the stylesheet. */}
+                  <Link
+                    to={`/matches/${match.match_id}`}
+                    className="recent-performance__match"
+                  >
+                    {new Date(match.date_played).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </Link>
+                </td>
+                <td>
+                  <HeroIcon heroId={match.hero_id} name={match.hero} />
+                </td>
+                <td>
+                  {match.kills} / {match.deaths} / {match.assists}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+type HeroIconProps = { heroId: number | null; name: string | null }
+
+/** A hero's portrait, or their name when there is no portrait. */
+function HeroIcon({ heroId, name }: HeroIconProps) {
+  const url = heroIconUrl(heroId)
+  const label = name ?? 'Unknown hero'
+  return url !== undefined ? (
+    <img
+      src={url}
+      alt={label}
+      className="recent-performance__hero"
+      draggable={false}
+    />
+  ) : (
+    label
   )
 }
 

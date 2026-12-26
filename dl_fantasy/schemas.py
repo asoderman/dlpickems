@@ -206,6 +206,18 @@ class Team(BaseModel):
     players: list[PlayerSummary] = Field(default_factory=list)
 
 
+class RecentMatch(BaseModel):
+    """How a player did in one match, as shown when drafting them."""
+
+    match_id: int
+    date_played: UtcDatetime
+    hero_id: int | None
+    hero: str | None
+    kills: int
+    deaths: int
+    assists: int
+
+
 class DraftPlayer(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -215,6 +227,8 @@ class DraftPlayer(BaseModel):
     price: int
     # Items offered alongside this player; they persist once drafted.
     items: list[Item] = Field(default_factory=list)
+    # Newest first.
+    recent_matches: list[RecentMatch] = Field(default_factory=list)
 
 
 class DraftOffer(BaseModel):

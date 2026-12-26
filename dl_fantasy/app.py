@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 from dl_fantasy.db import SessionLocal, create_tables
@@ -39,17 +39,28 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
-app.include_router(draft.router)
-app.include_router(teams.router)
-app.include_router(players.router)
-app.include_router(matches.router)
-app.include_router(tournaments.router)
-app.include_router(users.router)
-app.include_router(user_teams.router)
-app.include_router(scoring_schemes.router)
-app.include_router(items.router)
-app.include_router(scores.router)
-app.include_router(review.router)
+# Kept apart from the page URLs: /players/1 is a page, /api/players/1 its data.
+api = APIRouter(prefix="/api")
+api.include_router(draft.router)
+api.include_router(teams.router)
+api.include_router(players.router)
+api.include_router(matches.router)
+api.include_router(tournaments.router)
+api.include_router(users.router)
+api.include_router(user_teams.router)
+api.include_router(scoring_schemes.router)
+api.include_router(items.router)
+api.include_router(scores.router)
+api.include_router(review.router)
+
+
+@api.get("/{path:path}", include_in_schema=False)
+def unknown_api_path(path: str) -> None:
+    """Without this, a mistyped API path would get the frontend's HTML."""
+    raise HTTPException(status_code=404, detail=f"No such API path: /api/{path}")
+
+
+app.include_router(api)
 
 
 @app.get("/{full_path:path}", include_in_schema=False, response_model=None)
@@ -58,8 +69,7 @@ def serve_frontend(full_path: str) -> FileResponse | JSONResponse:
 
     Serves static files (JS/CSS/favicon) directly from the Vite build and
     falls back to index.html so client-side routes (e.g. /players/1) work on
-    refresh. Registered after the API routes, so /teams, /players, /users and
-    /user-teams still hit the API first.
+    refresh. Registered last, so /api and /docs win.
     """
     index_html = FRONTEND_DIST / "index.html"
     if not index_html.is_file():

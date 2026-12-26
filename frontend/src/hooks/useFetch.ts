@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { apiFetch } from '../api'
 
 /**
  * Minimal fetch hook: GET `url` and expose `data` / `error`.
@@ -16,7 +17,7 @@ export function useFetch<T>(url: string | null) {
     }
     let cancelled = false
 
-    fetch(url)
+    apiFetch(url)
       .then((response) => {
         if (!response.ok) {
           throw new Error(`Request failed: ${response.status}`)
@@ -57,7 +58,7 @@ export function useListFetch<T>(url: string) {
   const load = useCallback(async () => {
     const id = ++newest.current
     try {
-      const response = await fetch(url)
+      const response = await apiFetch(url)
       if (!response.ok) {
         throw new Error(`Request failed: ${response.status}`)
       }

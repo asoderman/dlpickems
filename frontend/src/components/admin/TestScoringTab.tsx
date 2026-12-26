@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { apiFetch } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import { statLabel } from '../../itemEffects'
 import type {
@@ -104,7 +105,7 @@ export function TestScoringTab() {
     }
     setBusy(true)
     try {
-      const response = await fetch('/scores/test', {
+      const response = await apiFetch('/scores/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

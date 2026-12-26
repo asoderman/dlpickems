@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { apiFetch } from '../api'
 import { DraftPicker } from '../components/DraftPicker'
 import { HeroTags } from '../components/HeroTags'
 import { TeamDisplay } from '../components/TeamDisplay'
@@ -26,7 +27,7 @@ export function IndexPage() {
 
   const loadOffer = useCallback(async () => {
     try {
-      const response = await fetch('/draft/offer')
+      const response = await apiFetch('/draft/offer')
       if (!response.ok) {
         throw new Error(`Request failed: ${response.status}`)
       }
@@ -38,7 +39,7 @@ export function IndexPage() {
 
   const loadMyTeam = useCallback(async () => {
     try {
-      const response = await fetch('/draft/team')
+      const response = await apiFetch('/draft/team')
       if (!response.ok) {
         throw new Error(`Request failed: ${response.status}`)
       }
@@ -63,7 +64,7 @@ export function IndexPage() {
       }
       setMyTeamError(null)
       try {
-        const response = await fetch(
+        const response = await apiFetch(
           `/user-teams/${myTeam.id}/players/${playerId}`,
           { method: 'DELETE' },
         )
@@ -89,7 +90,7 @@ export function IndexPage() {
       setOfferError(null)
       const payload: DraftAccept = { offer_id: offer.id, player_id: playerId }
       try {
-        const response = await fetch('/draft/accept', {
+        const response = await apiFetch('/draft/accept', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),

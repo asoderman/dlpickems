@@ -35,7 +35,6 @@ export function PlayerCard({ player, extra, teamName, onSelect }: PlayerCardProp
         )}
       </span>
       <span>{player.name}</span>
-      {extra !== undefined && <div className="player-card__extra">{extra}</div>}
     </>
   )
 
@@ -54,6 +53,8 @@ export function PlayerCard({ player, extra, teamName, onSelect }: PlayerCardProp
           {body}
         </Link>
       )}
+      {/* Outside the link, so buttons in here don't also open the player. */}
+      {extra !== undefined && <div className="player-card__extra">{extra}</div>}
     </div>
   )
 }

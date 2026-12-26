@@ -20,7 +20,7 @@ uv run dev
 This installs the frontend dependencies, type-checks and builds the frontend,
 then starts both servers:
 
-- Backend: http://localhost:8000 (FastAPI, auto-reload)
+- Backend: http://localhost:8000 (FastAPI, auto-reload; API routes are under `/api`)
 - Frontend: http://localhost:5173 (Vite dev server, proxied to the API)
 
 The backend also serves the built frontend at http://localhost:8000, so the
@@ -82,7 +82,7 @@ To run it automatically, call it every 10 minutes, e.g. with `crontab -e`:
 
 All assets belong to Valve.
 
-The fonts and textures in `frontend/src/assets/` were extracted from the
+Except where noted, the fonts and textures in `frontend/src/assets/` were extracted from the
 Deadlock game files with [Source 2 Viewer](https://valveresourceformat.github.io)
 (`Source2Viewer-CLI`):
 
@@ -93,6 +93,7 @@ Deadlock game files with [Source 2 Viewer](https://valveresourceformat.github.io
 | `textures/draft/ring_background` | `panorama/images/hud/brawl/rings/ring_background_psd.vtex_c` in the same VPK |
 | `textures/draft/background` | Map screenshot (`Broadway_01.jpg`) from the deadlock.wiki CDN |
 | `items/<category>/*` | `panorama/images/items/{weapon,vitality,spirit,brawl,seasonal}/*_psd.vtex_c` in the same VPK, scaled to 128px |
+| `heroes/<hero id>` | `icon_image_small` of each hero in deadlock-api.com's `/v1/assets/heroes`, scaled to 64px; heroes with only a placeholder image are left out |
 | `textures/tooltip/header_*` | `panorama/images/shop/catalog/catalog_tooltip_header_*_psd.vtex_c` in the same VPK |
 | `textures/tooltip/backer_*` | `panorama/images/tooltips/items/tooltip_backer_*_psd.vtex_c` in the same VPK, trimmed and scaled to 900px wide |
 

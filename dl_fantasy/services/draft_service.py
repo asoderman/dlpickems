@@ -19,7 +19,17 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.models import Item, Player, User, UserTeam, UserTeamPlayer
+from dl_fantasy.models import (
+    Item,
+    Match,
+    MatchParticipant,
+    Player,
+    PlayerMatchStats,
+    User,
+    UserTeam,
+    UserTeamPlayer,
+)
+from dl_fantasy.services import heroes
 
 OFFER_SIZE = 3
 # Max players a user can have on their team. Hardcoded for now.
@@ -28,6 +38,8 @@ MAX_TEAM_SIZE = 6
 PRICES = [800, 1600, 3200, 6400]
 # How many items (0..2) each offered player is randomly assigned.
 MAX_ITEMS_PER_OFFER = 2
+# How many of a player's latest matches are shown when drafting them.
+RECENT_MATCHES = 3
 
 DEFAULT_USERNAME = "draft_user"  # TEMP until auth
 DEFAULT_TEAM_NAME = "My Team"
@@ -213,6 +225,37 @@ def _items_by_id(db: Session, item_ids: list[int]) -> dict[int, Item]:
     }
 
 
+def recent_matches(
+    db: Session, player_id: int, hero_names: dict[int, str]
+) -> list[schemas.RecentMatch]:
+    """The player's latest matches, newest first."""
+    rows = db.execute(
+        select(PlayerMatchStats, Match.date_played, MatchParticipant.hero_id)
+        .join(Match, Match.id == PlayerMatchStats.match_id)
+        # Stats don't record the hero; the participant they came from does.
+        .outerjoin(
+            MatchParticipant,
+            (MatchParticipant.match_id == PlayerMatchStats.match_id)
+            & (MatchParticipant.player_id == PlayerMatchStats.player_id),
+        )
+        .where(PlayerMatchStats.player_id == player_id)
+        .order_by(Match.date_played.desc(), Match.id.desc())
+        .limit(RECENT_MATCHES)
+    )
+    return [
+        schemas.RecentMatch(
+            match_id=stats.match_id,
+            date_played=date_played,
+            hero_id=hero_id,
+            hero=hero_names.get(hero_id or 0),
+            kills=stats.kills,
+            deaths=stats.deaths,
+            assists=stats.assists,
+        )
+        for stats, date_played, hero_id in rows
+    ]
+
+
 def players_in_offer(db: Session, offer: Offer) -> list[schemas.DraftPlayer]:
     """Resolve an offer's player/item IDs into DraftPlayer response objects."""
     player_ids = [op.player_id for op in offer.players]
@@ -221,6 +264,7 @@ def players_in_offer(db: Session, offer: Offer) -> list[schemas.DraftPlayer]:
     }
     all_item_ids = {item_id for op in offer.players for item_id in op.items}
     items_by_id = _items_by_id(db, list(all_item_ids))
+    hero_names = heroes.load_names()
 
     players = []
     for op in offer.players:
@@ -238,6 +282,7 @@ def players_in_offer(db: Session, offer: Offer) -> list[schemas.DraftPlayer]:
                 team_id=player.team_id,
                 price=op.price,
                 items=player_items,
+                recent_matches=recent_matches(db, op.player_id, hero_names),
             )
         )
     return players
