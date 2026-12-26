@@ -50,9 +50,9 @@ export function ScheduleSettings({
   }
 
   return (
-    <details>
+    <details className="admin-card">
       <summary>Schedule and past events</summary>
-      <p>
+      <p className="admin-hint">
         Only matches that start inside a region&apos;s window are considered. Changing
         the time or length also moves upcoming events, except ones whose times you
         edited.
@@ -101,8 +101,8 @@ function ScheduleRow({
   const set = (patch: Partial<EventSchedule>) => setChanges({ ...changes, ...patch })
 
   return (
-    <div className="admin-row admin-row--wrap">
-      <strong>{schedule.region}</strong>
+    <div className="admin-row">
+      <strong className="admin-row__title">{schedule.region}</strong>
       <AdminField
         label="Start"
         type="time"
@@ -137,12 +137,12 @@ function ScheduleRow({
         value={draft.deadfrag_url ?? ''}
         onChange={(value) => set({ deadfrag_url: value === '' ? null : value })}
       />
-      <label>
+      <label className="admin-check">
         <input
           type="checkbox"
           checked={draft.active}
           onChange={(e) => set({ active: e.target.checked })}
-        />{' '}
+        />
         Create events
       </label>
       <button type="button" onClick={() => onSave(changes)}>

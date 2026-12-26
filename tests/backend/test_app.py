@@ -105,6 +105,17 @@ def test_list_teams_has_no_players(client: TestClient):
     assert response.json()[0] == {"id": 1, "name": "Buff Enjoyers"}
 
 
+def test_list_team_details(client: TestClient):
+    _ = client.post("/teams", json={"name": "Buff Enjoyers"})
+    _ = client.post("/teams", json={"name": "Melee Creeps"})
+    _ = client.patch("/teams/2/details", json={"region": "EU"})
+
+    response = client.get("/teams/details")
+
+    assert response.status_code == 200
+    assert response.json() == [{"team_id": 2, "region": "EU", "deadfrag_url": None}]
+
+
 def test_list_users_has_no_user_teams(client: TestClient):
     _ = client.post("/users", json={"username": "Yoshi"})
 
@@ -2081,3 +2092,53 @@ def test_frontend_hashed_assets_are_cached_forever(
     assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
     assert "cache-control" not in favicon.headers
     assert "cache-control" not in page.headers
+
+
+def test_update_item_effects_keeps_same_stat(client: TestClient):
+    effect = {"stat": "damage", "multiplier": 1.25, "add_points": 0}
+    created = client.post("/items", json={"name": "Glass", "effects": [effect]})
+
+    changed = {**effect, "multiplier": 1.5}
+    response = client.patch(
+        f"/items/{created.json()['id']}", json={"effects": [changed]}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["effects"] == [changed]
+
+
+def test_deleted_seed_item_stays_deleted(client: TestClient, db: Session):
+    _ = seed.seed_default_scoring(db)
+    item_id = client.get("/items").json()[0]["id"]
+
+    assert client.delete(f"/items/{item_id}").status_code == 204
+    _ = seed.seed_default_scoring(db)
+
+    assert len(client.get("/items").json()) == 5
+
+
+def test_default_scheme_cannot_be_deleted(client: TestClient):
+    first = client.post("/scoring-schemes", json={"name": "A", "is_default": True})
+    second = client.post("/scoring-schemes", json={"name": "B"})
+
+    assert client.delete(f"/scoring-schemes/{first.json()['id']}").status_code == 409
+    assert client.delete(f"/scoring-schemes/{second.json()['id']}").status_code == 204
+
+
+@pytest.mark.parametrize("path", ["players", "teams", "matches", "tournaments"])
+def test_delete_missing_row(client: TestClient, path: str):
+    assert client.delete(f"/{path}/999").status_code == 404
+
+
+def test_create_player_from_steam_profile_url(client: TestClient):
+    # A steamID64 is the account id plus a fixed offset, so no lookup is needed.
+    url = f"https://steamcommunity.com/profiles/{76561197960265728 + 907057613}"
+    created = client.post("/players", json={"name": "Yoshi", "steam_profile_url": url})
+    assert created.status_code == 201
+    assert created.json()["account_id"] == 907057613
+
+    again = client.post("/players", json={"name": "Copy", "steam_profile_url": url})
+    assert again.status_code == 409
+    bad = client.post("/players", json={"name": "Bad", "steam_profile_url": "nope"})
+    assert bad.status_code == 400
+    assert len(client.get("/players").json()) == 1

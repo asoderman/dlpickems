@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from dl_fantasy.models import Player, RosterChange
+
+# ``RosterChange.source`` when ``from_team_id`` is null because that team was deleted,
+# rather than because the player was only just added.
+DELETED_TEAM = "deleted_team"
 
 
 def as_utc(value: datetime) -> datetime:
@@ -29,6 +33,7 @@ def change_team(
     corrects a wrong team for matches that were already played.
     """
     before = player.team_id
+    after_deleted_team = False
     if effective_at is None:
         if before == team_id:
             return
@@ -38,6 +43,7 @@ def change_team(
             select(RosterChange).where(RosterChange.player_id == player.id)
         ).all():
             if as_utc(change.effective_at) >= as_utc(effective_at):
+                after_deleted_team |= change.source == DELETED_TEAM
                 db.delete(change)
     if before != team_id:
         db.add(
@@ -46,11 +52,27 @@ def change_team(
                 from_team_id=before,
                 to_team_id=team_id,
                 effective_at=effective_at or datetime.now(UTC),
-                source=source,
+                source=(
+                    DELETED_TEAM if after_deleted_team and before is None else source
+                ),
             )
         )
     player.team_id = team_id
     db.flush()
+
+
+def forget_team(db: Session, team_id: int) -> None:
+    """Before a team is deleted, record that its players were on *some* team.
+
+    Without this, games they played for it would count for their next team.
+    """
+    for player in db.scalars(select(Player).where(Player.team_id == team_id)).all():
+        change_team(db, player, None)
+    db.execute(
+        update(RosterChange)
+        .where(RosterChange.from_team_id == team_id)
+        .values(from_team_id=None, source=DELETED_TEAM)
+    )
 
 
 def last_change(db: Session, player_id: int) -> datetime | None:
@@ -84,4 +106,6 @@ class TeamHistory:
         # Before the first change. Joining from no team usually means the player
         # was only just added here, so assume they were already on that team.
         first = changes[0]
+        if first.source == DELETED_TEAM:
+            return None
         return first.from_team_id if first.from_team_id else first.to_team_id

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Player, PlayerAccount, Team
-from dl_fantasy.services import accounts, rosters, steam_ids
+from dl_fantasy.services import accounts, deletion, rosters, steam_ids
 
 router = APIRouter(prefix="/players", tags=["players"])
 
@@ -21,7 +21,11 @@ def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
         )
-    if payload.account_id is not None and _account_id_taken(db, payload.account_id):
+    profile_url = (payload.steam_profile_url or "").strip()
+    account_id = (
+        _resolve_profile_url(profile_url) if profile_url else payload.account_id
+    )
+    if account_id is not None and _account_id_taken(db, account_id):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Account id is already assigned to another player",
@@ -29,8 +33,8 @@ def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
     player = Player(name=payload.name, team_id=payload.team_id)
     db.add(player)
     db.flush()
-    if payload.account_id is not None:
-        accounts.link_account(db, player, payload.account_id, primary=True)
+    if account_id is not None:
+        accounts.link_account(db, player, account_id, primary=True)
     db.commit()
     db.refresh(player)
     return player
@@ -184,3 +188,9 @@ def get_player(player_id: int, db: DbSession) -> Player:
             status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
         )
     return player
+
+
+@router.delete("/{player_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_player(player_id: int, db: DbSession) -> None:
+    deletion.delete_player(db, get_player(player_id, db))
+    db.commit()

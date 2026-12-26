@@ -73,13 +73,14 @@ export function ReviewTab() {
   return (
     <section>
       <h2>Review</h2>
-      <p>
+      <p className="admin-hint">
         Run each step when you need it. No match is imported and no roster or Steam
         account changes until you approve it below.
       </p>
       <AdminStatusMessage status={status} />
 
-      <h3>Night Shift events</h3>
+      <div className="admin-card">
+        <h3>Night Shift events</h3>
       <SyncStep step="events" label="Create upcoming events" onDone={reloadAll}>
         Adds the next three weeks of events from the schedule at the bottom of this page.
       </SyncStep>
@@ -111,6 +112,7 @@ export function ReviewTab() {
           onChanged={() => void reloadLists()}
         />
       )}
+      </div>
 
       <SuggestionList
         suggestions={suggestions.data ?? []}

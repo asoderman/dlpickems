@@ -30,101 +30,106 @@ export function SuggestionList({
 
   return (
     <>
-      <h3>Unknown Steam accounts</h3>
-      <SyncStep step="accounts" label="Suggest accounts" onDone={onRefreshed}>
-        Lists unlinked accounts that keep playing with a team in the matches found so
-        far.
-      </SyncStep>
-      {accounts.length === 0 ? (
-        <p>None waiting.</p>
-      ) : (
-        <AdminTable
-          columns={[
-            {
-              header: 'Steam name',
-              render: (row) => (
-                <a
-                  href={`https://statlocker.gg/profile/${row.account_id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {row.steam_name || row.account_id}
-                </a>
-              ),
-            },
-            {
-              header: 'Plays with',
-              render: (row) => `${row.team_name ?? 'deleted team'} (${row.games} games)`,
-            },
-            {
-              header: 'Link to',
-              render: (row) => (
-                <LinkAccount
-                  suggestion={row}
-                  players={players}
-                  onApprove={(choice) => onApprove(row, choice)}
-                />
-              ),
-            },
-            {
-              header: '',
-              render: (row) => (
-                <button type="button" onClick={() => onReject(row)}>
-                  Reject
-                </button>
-              ),
-            },
-          ]}
-          rows={accounts}
-          rowKey={(row) => row.id}
-        />
-      )}
-
-      <h3>Roster changes</h3>
-      <SyncStep step="rosters" label="Suggest roster changes" onDone={onRefreshed}>
-        Compares recent lineups with the saved rosters. Link accounts first for better
-        results.
-      </SyncStep>
-      <p>
-        <a href={ROSTER_MOVES} target="_blank" rel="noreferrer">
-          Check roster moves on Deadfrag
-        </a>
-      </p>
-      {rosters.length === 0 ? (
-        <p>None waiting.</p>
-      ) : (
-        <AdminTable
-          columns={[
-            { header: 'Player', render: (row) => row.player_name },
-            {
-              header: 'Change',
-              render: (row) =>
-                `${row.team_name ?? 'No team'} → ${row.to_team_name ?? 'No team'}`,
-            },
-            {
-              header: 'From',
-              render: (row) =>
-                row.effective_at === null ? '—' : formatTime(row.effective_at),
-            },
-            { header: 'Why', render: (row) => row.reason },
-            {
-              header: '',
-              render: (row) => (
-                <span className="admin-assign">
-                  <button type="button" onClick={() => onApprove(row, {})}>
-                    Approve
-                  </button>
+      <div className="admin-card">
+        <h3>Unknown Steam accounts</h3>
+        <SyncStep step="accounts" label="Suggest accounts" onDone={onRefreshed}>
+          Lists unlinked accounts that keep playing with a team in the matches found so
+          far.
+        </SyncStep>
+        {accounts.length === 0 ? (
+          <p className="admin-hint">None waiting.</p>
+        ) : (
+          <AdminTable
+            columns={[
+              {
+                header: 'Steam name',
+                render: (row) => (
+                  <a
+                    href={`https://statlocker.gg/profile/${row.account_id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {row.steam_name || row.account_id}
+                  </a>
+                ),
+              },
+              {
+                header: 'Plays with',
+                render: (row) => `${row.team_name ?? 'deleted team'} (${row.games} games)`,
+              },
+              {
+                header: 'Link to',
+                render: (row) => (
+                  <LinkAccount
+                    suggestion={row}
+                    players={players}
+                    onApprove={(choice) => onApprove(row, choice)}
+                  />
+                ),
+              },
+              {
+                header: '',
+                render: (row) => (
                   <button type="button" onClick={() => onReject(row)}>
                     Reject
                   </button>
-                </span>
-              ),
-            },
-          ]}
-          rows={rosters}
-          rowKey={(row) => row.id}
-        />
-      )}
+                ),
+              },
+            ]}
+            rows={accounts}
+            rowKey={(row) => row.id}
+          />
+        )}
+
+      </div>
+
+      <div className="admin-card">
+        <h3>Roster changes</h3>
+        <SyncStep step="rosters" label="Suggest roster changes" onDone={onRefreshed}>
+          Compares recent lineups with the saved rosters. Link accounts first for better
+          results.
+        </SyncStep>
+        <p>
+          <a href={ROSTER_MOVES} target="_blank" rel="noreferrer">
+            Check roster moves on Deadfrag
+          </a>
+        </p>
+        {rosters.length === 0 ? (
+          <p className="admin-hint">None waiting.</p>
+        ) : (
+          <AdminTable
+            columns={[
+              { header: 'Player', render: (row) => row.player_name },
+              {
+                header: 'Change',
+                render: (row) =>
+                  `${row.team_name ?? 'No team'} → ${row.to_team_name ?? 'No team'}`,
+              },
+              {
+                header: 'From',
+                render: (row) =>
+                  row.effective_at === null ? '—' : formatTime(row.effective_at),
+              },
+              { header: 'Why', render: (row) => row.reason },
+              {
+                header: '',
+                render: (row) => (
+                  <span className="admin-assign">
+                    <button type="button" onClick={() => onApprove(row, {})}>
+                      Approve
+                    </button>
+                    <button type="button" onClick={() => onReject(row)}>
+                      Reject
+                    </button>
+                  </span>
+                ),
+              },
+            ]}
+            rows={rosters}
+            rowKey={(row) => row.id}
+          />
+        )}
+      </div>
     </>
   )
 }

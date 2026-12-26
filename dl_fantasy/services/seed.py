@@ -2,7 +2,7 @@
 
 Ensures exactly one default :class:`ScoringScheme` and the base set of
 :class:`Item` modifiers exist. Safe to call on every app start or from a script;
-rows are only created if missing (matched by name). Effect values are tunable by
+items are only created while there are none. Effect values are tunable by
 admins afterwards, so seeding never overwrites existing edits.
 """
 
@@ -76,8 +76,14 @@ def ensure_default_scheme(db: Session) -> ScoringScheme:
 
 
 def ensure_seed_items(db: Session) -> list[Item]:
-    """Create any missing seed items and their effects. Returns the items."""
+    """Create the seed items in a database without items. Returns the new items.
+
+    Once there are items the admins own the list, so ones they deleted or renamed
+    don't come back on the next start.
+    """
     items: list[Item] = []
+    if db.scalar(select(Item.id).limit(1)) is not None:
+        return items
     for name, (description, effects) in SEED_ITEMS.items():
         item = db.scalar(select(Item).where(Item.name == name))
         if item is None:

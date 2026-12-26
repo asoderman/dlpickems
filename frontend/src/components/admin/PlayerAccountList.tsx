@@ -1,72 +1,95 @@
 import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
-import type { PlayerAccounts } from '../../types'
+import type { Player, PlayerAccounts } from '../../types'
 import { AdminField } from './AdminField'
-import { AdminStatusMessage } from './AdminStatusMessage'
-import type { AdminStatus } from './error'
-import { errorStatus, send } from './request'
+import { DeleteButton } from './DeleteButton'
+import { send } from './request'
+import { steamAccountFields } from './steamAccount'
+import type { RunAction } from './useAdminAction'
 
 /** A player's Steam accounts. Stats from any of them count for the player. */
 export function PlayerAccountList({
-  playerId,
+  player,
+  run,
   onChanged,
 }: {
-  playerId: number
-  onChanged: () => void
+  player: Player
+  run: RunAction
+  onChanged: () => Promise<unknown>
 }) {
-  const url = `/players/${playerId}/accounts`
+  const url = `/players/${player.id}/accounts`
   const accounts = useListFetch<PlayerAccounts>(url)
   const [entry, setEntry] = useState('')
-  const [status, setStatus] = useState<AdminStatus | null>(null)
 
-  async function act(work: Promise<unknown>, done: string) {
-    try {
-      await work
-      setStatus({ kind: 'ok', text: done })
+  const act = (work: () => Promise<unknown>, done: string) =>
+    run(async () => {
+      await work()
       setEntry('')
-      await accounts.reload()
-      onChanged()
-    } catch (error) {
-      setStatus(errorStatus(error))
-    }
-  }
+      await Promise.all([accounts.reload(), onChanged()])
+    }, done)
 
   function add() {
-    const value = entry.trim()
-    const payload = /^\d+$/.test(value)
-      ? { account_id: Number(value) }
-      : { steam_profile_url: value }
-    void act(send('POST', url, payload), 'Account linked')
+    void act(() => send('POST', url, steamAccountFields(entry)), 'Account linked')
   }
 
   return (
-    <>
+    <div>
       <h3>Steam accounts</h3>
-      <ul>
-        {(accounts.data?.account_ids ?? []).map((id, index) => (
+      {accounts.error !== null && <p className="error">{accounts.error}</p>}
+      {accounts.data?.account_ids.length === 0 && (
+        <p className="admin-hint">None linked yet.</p>
+      )}
+      <ul className="admin-list">
+        {(accounts.data?.account_ids ?? []).map((id) => (
           <li key={id}>
-            {id}
-            {index === 0 && ' (main)'}{' '}
-            <button
-              type="button"
-              onClick={() => void act(send('DELETE', `${url}/${id}`), 'Account removed')}
+            <a
+              href={`https://statlocker.gg/profile/${id}`}
+              target="_blank"
+              rel="noreferrer"
             >
-              Remove
-            </button>
+              {id}
+            </a>
+            {id === player.account_id ? (
+              <span className="admin-badge">Main</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  void act(
+                    () => send('PATCH', `/players/${player.id}`, { account_id: id }),
+                    'Main account changed',
+                  )
+                }
+              >
+                Make main
+              </button>
+            )}
+            <DeleteButton
+              name={`account ${id}`}
+              label="Remove"
+              onDelete={() => act(() => send('DELETE', `${url}/${id}`), 'Account removed')}
+            >
+              Match stats it brought to {player.name} are removed too.
+            </DeleteButton>
           </li>
         ))}
       </ul>
-      <div className="admin-row">
+      <form
+        className="admin-row"
+        onSubmit={(event) => {
+          event.preventDefault()
+          add()
+        }}
+      >
         <AdminField
           label="Add account (id3 or profile URL)"
           value={entry}
           onChange={setEntry}
         />
-        <button type="button" disabled={entry.trim() === ''} onClick={add}>
+        <button type="submit" disabled={entry.trim() === ''}>
           Add
         </button>
-      </div>
-      <AdminStatusMessage status={status} />
-    </>
+      </form>
+    </div>
   )
 }

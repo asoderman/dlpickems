@@ -65,8 +65,13 @@ To run it automatically, call it every 10 minutes, e.g. with `crontab -e`:
 */10 * * * * cd /path/to/dl_fantasy && .venv/bin/python scripts/sync.py
 ```
 
+- To fill in a past tournament, open **Tournaments**, set its region and start time,
+  open the row and add the teams that played. **Find matches** then searches that
+  evening for matches between those teams, from two hours before the start to two
+  hours after the end. The script does the same for any tournament that has not been
+  searched yet, or whose time, teams or linked accounts changed.
 - Matches are found through linked Steam accounts, so link a few players on each
-  team first, and set each team's region under Manage Teams.
+  team first, and set each team's region under **Teams**.
 - Only private lobbies that start inside an event's window are offered. The
   windows are under "Schedule and past events" in the Review tab.
 - Teams scrim in private lobbies too. The API doesn't label them, so compare the

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -68,6 +69,14 @@ def event_name(region: Region, number: int) -> str:
     return f"Deadlock Night Shift #{number} - {REGION_NAMES[region]}"
 
 
+def _number_in_name(name: str, region: Region) -> int | None:
+    """The number in a Night Shift's name, for tournaments added by hand."""
+    found = re.search(r"#([1-9]\d{0,5})\b", name)
+    if found is None or name != event_name(region, int(found[1])):
+        return None
+    return int(found[1])
+
+
 def window(schedule: EventSchedule, day: date) -> tuple[datetime, datetime]:
     """The UTC start and end of an event held on a local date."""
     start = datetime.combine(
@@ -98,6 +107,12 @@ def create_event(
         db.add(tournament)
         db.flush()
     starts_at, ends_at = window(schedule, day)
+    event = event_of(db, tournament)
+    if event is not None and event.number is None:
+        # Its time was set by hand before it got this name; keep that time.
+        event.region, event.series_number = region, number
+        db.flush()
+        return event
     event = TournamentEvent(
         tournament_id=tournament.id,
         region=region,
@@ -108,6 +123,48 @@ def create_event(
     db.add(event)
     db.flush()
     return event
+
+
+def event_of(db: Session, tournament: Tournament) -> TournamentEvent | None:
+    return db.scalar(
+        select(TournamentEvent).where(TournamentEvent.tournament_id == tournament.id)
+    )
+
+
+def set_start(db: Session, tournament: Tournament, starts_at: datetime) -> None:
+    """Move a tournament to a new time, or give it one so matches can be found.
+
+    A new one lasts as long as its region's Night Shift.
+    """
+    starts_at = as_utc(starts_at)
+    event = event_of(db, tournament)
+    if event is not None:
+        event.ends_at = starts_at + (as_utc(event.ends_at) - as_utc(event.starts_at))
+        event.starts_at = starts_at
+        event.last_synced_at = None  # the new time has not been searched
+        db.flush()
+        return
+    region = tournament.region
+    if region is None:
+        raise ScheduleError("Set the tournament's region before its start time")
+    number = _number_in_name(tournament.name, region)
+    if number is not None and db.scalar(
+        select(TournamentEvent.id).where(
+            TournamentEvent.region == region, TournamentEvent.series_number == number
+        )
+    ):
+        number = None
+    minutes = get_schedule(db, region).duration_minutes
+    db.add(
+        TournamentEvent(
+            tournament_id=tournament.id,
+            region=region,
+            series_number=number or -tournament.id,
+            starts_at=starts_at,
+            ends_at=starts_at + timedelta(minutes=minutes),
+        )
+    )
+    db.flush()
 
 
 def outdated_regions(db: Session, now: datetime) -> list[Region]:
@@ -145,10 +202,15 @@ def ensure_upcoming(db: Session, now: datetime) -> int:
 
 
 def _upcoming(db: Session, region: Region, after: datetime) -> list[TournamentEvent]:
+    """Night Shifts from a time on. Other tournaments don't follow the schedule."""
     return list(
         db.scalars(
             select(TournamentEvent)
-            .where(TournamentEvent.region == region, TournamentEvent.starts_at >= after)
+            .where(
+                TournamentEvent.region == region,
+                TournamentEvent.starts_at >= after,
+                TournamentEvent.series_number > 0,
+            )
             .order_by(TournamentEvent.starts_at)
         )
     )
@@ -173,6 +235,8 @@ def _with_later(
 
 def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
     """No event that week: move it and every later one back by a week."""
+    if event.number is None:
+        raise ScheduleError("Only Night Shift events follow the weekly schedule")
     if as_utc(event.starts_at) <= now:
         raise ScheduleError("That event has already started")
     schedule = get_schedule(db, event.region)
@@ -195,6 +259,8 @@ def _shift_week(value: datetime, timezone: str) -> datetime:
 
 def renumber(db: Session, event: TournamentEvent, number: int, now: datetime) -> None:
     """Change an event's number; for an upcoming one, later events follow."""
+    if event.number is None:
+        raise ScheduleError("Only Night Shift events have a number")
     delta = number - event.series_number
     if delta == 0:
         return

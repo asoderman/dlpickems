@@ -8,7 +8,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import Match, MatchParticipant, Player, PlayerMatchStats
+from dl_fantasy.models import (
+    Match,
+    MatchParticipant,
+    Player,
+    PlayerMatchStats,
+    Tournament,
+)
 from dl_fantasy.services import accounts, deadlock_api, heroes
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -159,3 +165,33 @@ def assign_participant(
     db.commit()
     db.expire_all()
     return _to_match_response(_load_match(db, match_id))
+
+
+@router.put("/{match_id}/tournament", response_model=schemas.Match)
+def set_match_tournament(
+    match_id: int, payload: schemas.MatchTournament, db: DbSession
+) -> schemas.Match:
+    """Move a match to another tournament, or out of any, in one step."""
+    match = _load_match(db, match_id)
+    if (
+        payload.tournament_id is not None
+        and db.get(Tournament, payload.tournament_id) is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
+        )
+    match.tournament_id = payload.tournament_id
+    db.commit()
+    return _to_match_response(_load_match(db, match_id))
+
+
+@router.delete("/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_match(match_id: int, db: DbSession) -> None:
+    """Delete an imported match and its stats. It can be imported again."""
+    match = db.get(Match, match_id)
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Match not found"
+        )
+    db.delete(match)
+    db.commit()

@@ -2,140 +2,147 @@ import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
 import type { ScoringScheme, StatKey } from '../../types'
 import { AdminField } from './AdminField'
-import { AdminStatusMessage } from './AdminStatusMessage'
-import { AdminTable, type AdminTableColumn } from './AdminTable'
+import { AdminToast } from './AdminToast'
+import { CreatePanel } from './CreatePanel'
+import { DataTable, type DataTableColumn } from './DataTable'
+import { DeleteButton } from './DeleteButton'
 import { InlineEdit } from './InlineEdit'
-import { readError, type AdminStatus } from './error'
-
-const STAT_KEYS: StatKey[] = [
-  'kills',
-  'deaths',
-  'assists',
-  'damage',
-  'healing',
-  'net_worth',
-]
+import { send } from './request'
+import { useAdminAction } from './useAdminAction'
 
 const STAT_LABELS: Record<StatKey, string> = {
-  kills: 'Points / kill',
-  deaths: 'Points / death',
-  assists: 'Points / assist',
-  damage: 'Points / 1k damage',
-  healing: 'Points / 1k healing',
-  net_worth: 'Points / 1k net worth',
+  kills: 'Kill',
+  deaths: 'Death',
+  assists: 'Assist',
+  damage: '1k damage',
+  healing: '1k healing',
+  net_worth: '1k net worth',
 }
 
+const STAT_KEYS = Object.keys(STAT_LABELS) as StatKey[]
+
+/** Admin tab for scoring schemes: how many points each stat is worth. */
 export function ManageScoringSchemesTab() {
   const schemes = useListFetch<ScoringScheme[]>('/scoring-schemes')
+  const { status, run, dismiss } = useAdminAction()
+  const [search, setSearch] = useState('')
 
   const [name, setName] = useState('')
-  const [points, setPoints] = useState<Record<StatKey, string>>(
-    Object.fromEntries(STAT_KEYS.map((key) => [key, ''])) as Record<StatKey, string>,
-  )
+  const [points, setPoints] = useState<Partial<Record<StatKey, string>>>({})
   const [isDefault, setIsDefault] = useState(false)
-  const [status, setStatus] = useState<AdminStatus | null>(null)
 
-  const columns: AdminTableColumn<ScoringScheme>[] = [
+  // Blank fields in a new scheme copy the default one.
+  const base = schemes.data?.find((scheme) => scheme.is_default)?.points
+
+  const patch = (
+    scheme: ScoringScheme,
+    changes: Partial<Omit<ScoringScheme, 'id' | 'points'>> & {
+      /** Only the stats that change. */
+      points?: Partial<ScoringScheme['points']>
+    },
+  ) =>
+    run(async () => {
+      await send('PATCH', `/scoring-schemes/${scheme.id}`, changes)
+      await schemes.reload()
+    }, `Saved ${changes.name ?? scheme.name}`)
+
+  const columns: DataTableColumn<ScoringScheme>[] = [
     {
       header: 'Name',
+      value: (scheme) => scheme.name,
+      searchable: true,
       render: (scheme) => (
         <InlineEdit
+          label={`Name of ${scheme.name}`}
           value={scheme.name}
-          onCommit={(name) => void updateScheme(scheme, name)}
+          maxLength={64}
+          onCommit={(next) => patch(scheme, { name: next })}
         />
       ),
     },
-    ...STAT_KEYS.map((key) => ({
-      header: STAT_LABELS[key],
-      render: (scheme: ScoringScheme) => (
-        <InlineEdit
-          value={String(scheme.points[key])}
-          type="number"
-          onCommit={(value) => void updateSchemeStat(scheme, key, value)}
-        />
-      ),
-    })),
+    ...STAT_KEYS.map(
+      (key): DataTableColumn<ScoringScheme> => ({
+        header: STAT_LABELS[key],
+        value: (scheme) => scheme.points[key] ?? null,
+        numeric: true,
+        render: (scheme) => (
+          <InlineEdit
+            label={`Points per ${STAT_LABELS[key]} in ${scheme.name}`}
+            value={String(scheme.points[key] ?? '')}
+            type="number"
+            onCommit={(value) =>
+              patch(scheme, { points: { [key]: Number(value) } })
+            }
+          />
+        ),
+      }),
+    ),
     {
       header: 'Default',
-      render: (scheme) => (scheme.is_default ? '✓' : ''),
+      render: (scheme) =>
+        scheme.is_default ? (
+          <span className="admin-badge">Default</span>
+        ) : (
+          <button type="button" onClick={() => void patch(scheme, { is_default: true })}>
+            Make default
+          </button>
+        ),
+    },
+    {
+      header: '',
+      numeric: true,
+      render: (scheme) =>
+        // There always has to be a default.
+        !scheme.is_default && (
+        <DeleteButton
+          name={scheme.name}
+          onDelete={() =>
+            run(async () => {
+              await send('DELETE', `/scoring-schemes/${scheme.id}`)
+              await schemes.reload()
+            }, `Deleted ${scheme.name}`)
+          }
+        >
+          A scheme that saved scores use can&apos;t be deleted. This can&apos;t be undone.
+        </DeleteButton>
+      ),
     },
   ]
 
-  async function updateScheme(scheme: ScoringScheme, name: string) {
-    if (name === scheme.name) {
-      return
-    }
-    const response = await fetch(`/scoring-schemes/${scheme.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    })
-    if (response.ok) {
-      setStatus({ kind: 'ok', text: 'Saved' })
-      await schemes.reload()
-    } else {
-      setStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
-
-  async function updateSchemeStat(scheme: ScoringScheme, key: StatKey, value: string) {
-    const next = Number(value)
-    if (Number.isNaN(next)) {
-      return
-    }
-    if (next === scheme.points[key]) {
-      return
-    }
-    const response = await fetch(`/scoring-schemes/${scheme.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ points: { ...scheme.points, [key]: next } }),
-    })
-    if (response.ok) {
-      setStatus({ kind: 'ok', text: 'Saved' })
-      await schemes.reload()
-    } else {
-      setStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
-
-  async function createScheme() {
-    if (name.trim() === '') {
-      return
-    }
-    const parsed: Partial<Record<StatKey, number>> = {}
-    for (const key of STAT_KEYS) {
-      const value = points[key].trim()
-      if (value !== '') {
-        parsed[key] = Number(value)
-      }
-    }
-    const response = await fetch('/scoring-schemes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, points: parsed, is_default: isDefault }),
-    })
-    if (response.ok) {
-      setStatus({ kind: 'ok', text: `Created scheme '${name}'` })
+  function create() {
+    const entered = Object.fromEntries(
+      Object.entries(points)
+        .filter(([, value]) => value.trim() !== '')
+        .map(([key, value]) => [key, Number(value)]),
+    )
+    void run(async () => {
+      await send('POST', '/scoring-schemes', {
+        name: name.trim(),
+        points: { ...base, ...entered },
+        is_default: isDefault,
+      })
       setName('')
-      setPoints(Object.fromEntries(STAT_KEYS.map((key) => [key, ''])) as Record<StatKey, string>)
+      setPoints({})
       setIsDefault(false)
       await schemes.reload()
-    } else {
-      setStatus({ kind: 'error', text: await readError(response) })
-    }
+    }, `Created ${name.trim()}`)
   }
 
   return (
     <section>
-      <h2>Scoring Schemes</h2>
-      <div className="admin-row">
-        <AdminField label="Name" value={name} onChange={setName} />
+      <h2>Scoring schemes</h2>
+      <p className="admin-hint">
+        Points for each stat, in whole numbers. Click a cell to edit it.
+      </p>
+
+      <CreatePanel title="New scheme" disabled={name.trim() === ''} onSubmit={create}>
+        <AdminField label="Name" value={name} onChange={setName} maxLength={64} />
         {STAT_KEYS.map((key) => (
           <AdminField
             key={key}
             label={STAT_LABELS[key]}
-            value={points[key]}
+            value={points[key] ?? ''}
+            placeholder={base === undefined ? undefined : String(base[key])}
             onChange={(value) => setPoints((prev) => ({ ...prev, [key]: value }))}
             type="number"
           />
@@ -148,18 +155,19 @@ export function ManageScoringSchemesTab() {
           />
           Set as default
         </label>
-        <button type="button" onClick={() => void createScheme()}>
-          Create
-        </button>
-      </div>
-      <AdminStatusMessage status={status} />
+      </CreatePanel>
 
-      <h3>Schemes</h3>
-      <AdminTable
+      <DataTable
         columns={columns}
-        rows={schemes.data ?? []}
+        rows={schemes.data}
+        error={schemes.error}
+        total={schemes.data?.length ?? 0}
         rowKey={(scheme) => scheme.id}
+        noun="schemes"
+        search={search}
+        onSearch={setSearch}
       />
+      <AdminToast status={status} onDismiss={dismiss} />
     </section>
   )
 }

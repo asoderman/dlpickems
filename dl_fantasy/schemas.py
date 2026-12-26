@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, ClassVar, Literal
 from urllib.parse import urlsplit
 from zoneinfo import available_timezones
@@ -32,6 +32,27 @@ def _timezone(value: str) -> str:
         raise ValueError("unknown time zone")
     return value
 
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+# SQLite drops the timezone of stored UTC times. Without it, browsers would read
+# them as local time.
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
+def _plausible[T: date](value: T) -> T:
+    """Catch mistyped years, which would have the sync search impossible dates."""
+    if not 2024 <= value.year <= 2100:
+        raise ValueError("the year must be between 2024 and 2100")
+    return value
+
+
+EventTime = Annotated[datetime, AfterValidator(_plausible)]
+
+# A Steam id3. Longer numbers are SteamID64s, which have to be converted first.
+AccountId = Annotated[int, Field(gt=0, le=0xFFFFFFFF)]
 
 DeadfragUrl = Annotated[
     str | None, Field(max_length=256), AfterValidator(_deadfrag_url)
@@ -104,7 +125,9 @@ class TeamCreate(BaseModel):
 class PlayerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     team_id: int | None = None
-    account_id: int | None = None
+    account_id: AccountId | None = None
+    # Resolved to an account id, overriding ``account_id``, as in PlayerPatch.
+    steam_profile_url: str | None = None
 
 
 class PlayerPatch(BaseModel):
@@ -120,7 +143,7 @@ class PlayerPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=32)
     team_id: int | None = None
     team_since: datetime | None = None
-    account_id: int | None = None
+    account_id: AccountId | None = None
     steam_profile_url: str | None = None
 
 
@@ -133,6 +156,10 @@ class TeamDetails(BaseModel):
 
     region: Region | None = None
     deadfrag_url: DeadfragUrl = None
+
+
+class TeamDetailsRow(TeamDetails):
+    team_id: int
 
 
 class PlayerSummary(BaseModel):
@@ -160,7 +187,7 @@ class PlayerAccounts(BaseModel):
 class PlayerAccountAdd(BaseModel):
     """A Steam account id, or a profile URL that resolves to one."""
 
-    account_id: int | None = Field(default=None, gt=0, le=0xFFFFFFFF)
+    account_id: AccountId | None = None
     steam_profile_url: str | None = None
 
 
@@ -294,7 +321,7 @@ class ParticipantAssign(BaseModel):
 class MatchSummary(BaseModel):
     id: int
     valve_match_id: int | None
-    date_played: datetime
+    date_played: UtcDatetime
     team1_name: str
     team2_name: str
     tournament_id: int | None
@@ -318,7 +345,7 @@ class MatchSummary(BaseModel):
 class Match(BaseModel):
     id: int
     valve_match_id: int | None
-    date_played: datetime
+    date_played: UtcDatetime
     team1_id: int
     team2_id: int
     team1_name: str
@@ -331,17 +358,30 @@ class Match(BaseModel):
 class TournamentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     region: Region | None = None
+    starts_at: EventTime | None = None
+    team_ids: list[int] = Field(default_factory=list)
 
 
 class TournamentPatch(BaseModel):
     """Editable tournament fields. All optional: only provided fields change.
 
     ``region`` accepts ``null`` to clear the value; omitted fields are left
-    untouched by the router (``model_fields_set``).
+    untouched by the router (``model_fields_set``). Moving ``starts_at`` keeps the
+    length. Participants are added and removed rather than replaced as a list, so
+    two edits in quick succession can't undo each other.
     """
 
     name: str | None = Field(default=None, min_length=1, max_length=128)
     region: Region | None = None
+    starts_at: EventTime | None = None
+    add_team_ids: list[int] = Field(default_factory=list)
+    remove_team_ids: list[int] = Field(default_factory=list)
+
+
+class MatchTournament(BaseModel):
+    """The tournament a match belongs to, or null for none."""
+
+    tournament_id: int | None
 
 
 class TournamentAddMatch(BaseModel):
@@ -354,6 +394,12 @@ class TournamentSummary(BaseModel):
     id: int
     name: str
     region: Region | None
+    # Set once the tournament has a start time; its matches are reviewed there.
+    event_id: int | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    # The teams taking part.
+    team_ids: list[int] = Field(default_factory=list)
     # Schemes whose saved scores were computed from stats that have since changed.
     outdated_schemes: list[int] = Field(default_factory=list)
 
@@ -451,13 +497,13 @@ class EventSchedulePatch(BaseModel):
 class EventCreate(BaseModel):
     region: Region
     series_number: int = Field(ge=1)
-    day: date
+    day: Annotated[date, AfterValidator(_plausible)]
 
 
 class EventPatch(BaseModel):
     series_number: int | None = Field(default=None, ge=1)
-    starts_at: datetime | None = None
-    ends_at: datetime | None = None
+    starts_at: EventTime | None = None
+    ends_at: EventTime | None = None
     deadfrag_url: DeadfragUrl = None
 
 
@@ -466,7 +512,8 @@ class EventSummary(BaseModel):
     tournament_id: int
     name: str
     region: Region
-    series_number: int
+    # Null for tournaments outside the weekly Night Shifts.
+    series_number: int | None
     starts_at: datetime
     ends_at: datetime
     last_synced_at: datetime | None
@@ -493,6 +540,8 @@ class Candidate(BaseModel):
 
 
 class EventDetail(EventSummary):
+    # When there are any, only matches between these teams are offered.
+    team_names: list[str] = Field(default_factory=list)
     candidates: list[Candidate] = Field(default_factory=list)
 
 

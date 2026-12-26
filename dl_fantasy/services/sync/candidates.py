@@ -21,6 +21,7 @@ from dl_fantasy.models import (
     Team,
     TeamDetails,
     TournamentEvent,
+    TournamentTeam,
 )
 from dl_fantasy.services import accounts, deadlock_api
 from dl_fantasy.services.deadlock_api import MatchImportError, majority_team
@@ -32,6 +33,8 @@ logger = logging.getLogger(__name__)
 READY_PLAYERS = 4
 # Known teammates needed to trust that a side is a given team.
 TEAM_PLAYERS = 3
+# How far outside its times an event with known participants is searched.
+MARGIN = timedelta(hours=2)
 
 
 def _trim(match: dict[str, Any]) -> dict[str, Any]:
@@ -132,6 +135,8 @@ class Review:
     # Why it isn't ticked by default. `needs_linking` when players are missing.
     notes: list[str] = field(default_factory=list)
     needs_linking: bool = False
+    # Started before or after the event itself, so it says nothing about the bracket.
+    outside: bool = False
 
     @property
     def state(self) -> str:
@@ -156,16 +161,44 @@ def overrides_of(candidate: MatchCandidate) -> dict[int, int]:
     return {int(aid): pid for aid, pid in (candidate.overrides or {}).items()}
 
 
+def team_ids_of(db: Session, tournament_id: int) -> set[int]:
+    """The teams an admin listed as taking part in a tournament."""
+    return set(
+        db.scalars(
+            select(TournamentTeam.team_id).where(
+                TournamentTeam.tournament_id == tournament_id
+            )
+        )
+    )
+
+
+def search_window(
+    event: TournamentEvent, participants: set[int]
+) -> tuple[datetime, datetime]:
+    """When an event's matches may start.
+
+    Knowing who plays makes it safe to look a little earlier and later too.
+    """
+    margin = MARGIN if participants else timedelta()
+    return as_utc(event.starts_at) - margin, as_utc(event.ends_at) + margin
+
+
 def review_event(db: Session, event: TournamentEvent) -> list[Review]:
-    """Every lobby that started in the event's window and could be part of it."""
+    """Every lobby that started in the event's window and could be part of it.
+
+    With participants listed, that means matches between those teams. Without, it
+    means matches that aren't between another region's teams.
+    """
+    participants = team_ids_of(db, event.tournament_id)
+    earliest, latest = search_window(event, participants)
     candidates = db.scalars(
         select(MatchCandidate)
         .where(
             or_(
                 MatchCandidate.event_id == event.id,
                 (MatchCandidate.event_id.is_(None))
-                & (MatchCandidate.started_at >= event.starts_at)
-                & (MatchCandidate.started_at <= event.ends_at),
+                & (MatchCandidate.started_at >= earliest)
+                & (MatchCandidate.started_at <= latest),
             )
         )
         .order_by(MatchCandidate.started_at, MatchCandidate.id)
@@ -216,14 +249,18 @@ def review_event(db: Session, event: TournamentEvent) -> list[Review]:
             imported=imported.get(candidate.valve_match_id) == event.tournament_id,
             rejected=candidate.id in rejected,
         )
-        if review.imported or not _other_region(sides, event.region):
+        if participants:
+            offered = _between(sides, participants)
+        else:
+            offered = not _other_region(sides, event.region)
+        if review.imported or offered:
             if imported.get(candidate.valve_match_id) not in (
                 None,
                 event.tournament_id,
             ):
                 review.notes.append("Already imported into another tournament")
             if not review.imported:
-                _note_missing(review, event.region)
+                _note_doubts(review, event, participants)
             reviews.append(review)
     _group_and_flag(reviews)
     return reviews
@@ -238,7 +275,24 @@ def _other_region(sides: list[Side], region: Region) -> bool:
     )
 
 
-def _note_missing(review: Review, region: Region) -> None:
+def _between(sides: list[Side], participants: set[int]) -> bool:
+    """A participant plays, and the other side isn't known to be someone else."""
+    ids = [None if side.team is None else side.team.id for side in sides]
+    return any(team_id in participants for team_id in ids) and not any(
+        team_id is not None
+        and team_id not in participants
+        and side.known >= TEAM_PLAYERS
+        for team_id, side in zip(ids, sides, strict=True)
+    )
+
+
+def _note_doubts(
+    review: Review, event: TournamentEvent, participants: set[int]
+) -> None:
+    started = as_utc(review.candidate.started_at)
+    if not as_utc(event.starts_at) <= started <= as_utc(event.ends_at):
+        review.outside = True
+        review.notes.append("Started outside the event's times, so it may be a scrim")
     for number, side in enumerate(review.sides, start=1):
         if side.team is None:
             review.needs_linking = True
@@ -250,9 +304,12 @@ def _note_missing(review: Review, region: Region) -> None:
                 f"{side.team.name}: only {side.known} known players, "
                 f"{READY_PLAYERS} needed"
             )
-        if side.details is None or side.details.region is None:
+        if participants:
+            if side.team.id not in participants:
+                review.notes.append(f"{side.team.name} is not a participant")
+        elif side.details is None or side.details.region is None:
             review.notes.append(f"{side.team.name} has no region set")
-        elif side.details.region is not region:
+        elif side.details.region is not event.region:
             review.notes.append(
                 f"{side.team.name} is a {side.details.region.value} team"
             )
@@ -266,7 +323,9 @@ def _group_and_flag(reviews: list[Review]) -> None:
     series: dict[frozenset[int], int] = {}
     # losses[team][opponent]: games lost minus games won between them so far.
     losses: dict[int, dict[int, int]] = defaultdict(lambda: defaultdict(int))
-    live = [r for r in reviews if r.state not in ("rejected", "removed")]
+    live = [
+        r for r in reviews if r.state not in ("rejected", "removed") and not r.outside
+    ]
     count = 0
     for review in live:
         if review.pair is None:

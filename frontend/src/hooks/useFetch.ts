@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * Minimal fetch hook: GET `url` and expose `data` / `error`.
@@ -51,16 +51,25 @@ export function useListFetch<T>(url: string) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // Reloads can overlap and finish out of order; only the newest one counts.
+  const newest = useRef(0)
+
   const load = useCallback(async () => {
+    const id = ++newest.current
     try {
       const response = await fetch(url)
       if (!response.ok) {
         throw new Error(`Request failed: ${response.status}`)
       }
-      setData((await response.json()) as T)
-      setError(null)
+      const result = (await response.json()) as T
+      if (id === newest.current) {
+        setData(result)
+        setError(null)
+      }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err))
+      if (id === newest.current) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
     }
   }, [url])
 

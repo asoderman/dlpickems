@@ -2,298 +2,350 @@ import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
 import type {
   MatchSummary,
+  Player,
   Region,
-  Tournament,
-  TournamentCreate,
+  TeamDetailsRow,
+  TeamSummary,
   TournamentPatch,
   TournamentSummary,
 } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { AdminTable } from './AdminTable'
-import { AdminStatusMessage } from './AdminStatusMessage'
-import { readError, type AdminStatus } from './error'
+import { AdminToast } from './AdminToast'
+import { CreatePanel } from './CreatePanel'
+import { DataTable, type DataTableColumn } from './DataTable'
+import { DeleteButton } from './DeleteButton'
+import { EventReview } from './EventReview'
+import { InlineEdit } from './InlineEdit'
+import { InlineSelect } from './InlineSelect'
 import { matchSummaryColumns } from './MatchSummaryColumns'
-import { REGION_OPTIONS } from './regions'
-import { errorStatus, send } from './request'
+import { RegionFilter } from './RegionFilter'
+import { matchesRegion, REGION_OPTIONS } from './regions'
+import { send } from './request'
+import { formatTime, fromInputTime, toInputTime } from './time'
+import { TournamentTeams } from './TournamentTeams'
+import { useAdminAction } from './useAdminAction'
 
 /**
- * Admin tab for tournaments: create one, edit its name/region, and manage the
- * matches assigned to it. Only unassigned matches (no tournament) can be added.
+ * Admin tab for tournaments: edit names, regions and start times in place, and
+ * open a row for its teams and matches, including finding missing ones.
  */
 export function ManageTournamentsTab() {
   const tournaments = useListFetch<TournamentSummary[]>('/tournaments')
   const matches = useListFetch<MatchSummary[]>('/matches')
+  const teams = useListFetch<TeamSummary[]>('/teams')
+  const teamDetails = useListFetch<TeamDetailsRow[]>('/teams/details')
+  const players = useListFetch<Player[]>('/players')
+  const { status, run, dismiss } = useAdminAction()
 
-  const [selectedId, setSelectedId] = useState('')
-  const [selected, setSelected] = useState<Tournament | null>(null)
-  const [name, setName] = useState('')
-  const [region, setRegion] = useState('') // '' = no region
-  const [status, setStatus] = useState<AdminStatus | null>(null)
-
-  const [addMatchId, setAddMatchId] = useState('')
-  const [addStatus, setAddStatus] = useState<AdminStatus | null>(null)
+  const [search, setSearch] = useState('')
+  const [region, setRegion] = useState('')
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [rescoring, setRescoring] = useState(false)
 
   const [createName, setCreateName] = useState('')
   const [createRegion, setCreateRegion] = useState('')
-  const [createStatus, setCreateStatus] = useState<AdminStatus | null>(null)
+  const [createStart, setCreateStart] = useState('')
 
-  const [scoreStatus, setScoreStatus] = useState<AdminStatus | null>(null)
+  const teamNames = new Map((teams.data ?? []).map((team) => [team.id, team.name]))
+  const teamsOf = (tournament: TournamentSummary) =>
+    tournament.team_ids
+      .map((id) => teamNames.get(id) ?? '…')
+      .toSorted()
+      .join(', ')
 
-  const allTournaments = tournaments.data ?? []
-  const outdated = allTournaments.filter((t) => t.outdated_schemes.length > 0)
   const allMatches = matches.data ?? []
-  const selectedTournament = allTournaments.find((t) => t.id === Number(selectedId))
   const freeMatches = allMatches.filter((match) => match.tournament_id === null)
+  const matchesOf = (tournament: TournamentSummary) =>
+    allMatches.filter((match) => match.tournament_id === tournament.id)
 
-  async function loadDetail(tournamentId: number) {
-    const response = await fetch(`/tournaments/${tournamentId}`)
-    if (response.ok) {
-      setSelected((await response.json()) as Tournament)
-    } else {
-      setStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
+  const reload = () => Promise.all([tournaments.reload(), matches.reload()])
 
-  function selectTournament(value: string) {
-    setSelectedId(value)
-    const tournament = allTournaments.find((t) => t.id === Number(value))
-    if (tournament === undefined) {
-      setSelected(null)
-      return
-    }
-    setName(tournament.name)
-    setRegion(tournament.region ?? '')
-    setStatus(null)
-    setAddStatus(null)
-    setAddMatchId('')
-    void loadDetail(tournament.id)
-  }
-
-  async function saveTournament() {
-    const tournament = selectedTournament
-    if (tournament === undefined) {
-      return
-    }
-    const payload: TournamentPatch = {}
-    if (name !== tournament.name) {
-      payload.name = name
-    }
-    const nextRegion = region === '' ? null : (region as Region)
-    if (nextRegion !== tournament.region) {
-      payload.region = nextRegion
-    }
-    if (Object.keys(payload).length === 0) {
-      setStatus({ kind: 'ok', text: 'No changes to save' })
-      return
-    }
-    const response = await fetch(`/tournaments/${tournament.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    if (response.ok) {
-      setStatus({ kind: 'ok', text: 'Saved' })
+  const patch = (
+    tournament: TournamentSummary,
+    changes: TournamentPatch,
+    done = `Saved ${changes.name ?? tournament.name}`,
+  ) =>
+    run(async () => {
+      await send('PATCH', `/tournaments/${tournament.id}`, changes)
       await tournaments.reload()
-      await loadDetail(tournament.id)
-    } else {
-      setStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
-
-  async function addMatch(value: string) {
-    setAddMatchId(value)
-    const tournament = selectedTournament
-    if (tournament === undefined || value === '') {
-      return
-    }
-    const match = allMatches.find((m) => m.id === Number(value))
-    if (match === undefined) {
-      return
-    }
-    const response = await fetch(`/tournaments/${tournament.id}/matches`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ match_id: match.id }),
-    })
-    if (response.ok) {
-      setAddStatus({
-        kind: 'ok',
-        text: `Added match to ${tournament.name}`,
-      })
-      setAddMatchId('')
-      await Promise.all([tournaments.reload(), matches.reload()])
-      await loadDetail(tournament.id)
-    } else {
-      setAddStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
-
-  async function removeMatch(matchId: number) {
-    const tournament = selectedTournament
-    if (tournament === undefined) {
-      return
-    }
-    const response = await fetch(
-      `/tournaments/${tournament.id}/matches/${matchId}`,
-      { method: 'DELETE' },
-    )
-    if (response.ok) {
-      setAddStatus({ kind: 'ok', text: `Removed match from ${tournament.name}` })
-      await Promise.all([tournaments.reload(), matches.reload()])
-      await loadDetail(tournament.id)
-    } else {
-      setAddStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
+    }, done)
 
   async function rescore(tournament: TournamentSummary) {
-    try {
-      for (const scheme_id of tournament.outdated_schemes) {
-        await send('POST', `/scores/tournament/${tournament.id}`, { scheme_id })
+    setRescoring(true)
+    await run(async () => {
+      try {
+        for (const scheme_id of tournament.outdated_schemes) {
+          await send('POST', `/scores/tournament/${tournament.id}`, { scheme_id })
+        }
+      } finally {
+        await tournaments.reload()
       }
-      setScoreStatus({ kind: 'ok', text: `Rescored ${tournament.name}` })
-    } catch (error) {
-      setScoreStatus(errorStatus(error))
-    }
-    await tournaments.reload()
+    }, `Rescored ${tournament.name}`)
+    setRescoring(false)
   }
 
-  async function createTournament() {
-    if (createName === '') {
-      return
-    }
-    const payload: TournamentCreate = { name: createName }
-    if (createRegion !== '') {
-      payload.region = createRegion as Region
-    }
-    const response = await fetch('/tournaments', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    if (response.ok) {
-      setCreateStatus({ kind: 'ok', text: `Created ${createName}` })
+  const columns: DataTableColumn<TournamentSummary>[] = [
+    {
+      header: 'Name',
+      value: (tournament) => tournament.name,
+      searchable: true,
+      render: (tournament) => (
+        <InlineEdit
+          label={`Name of ${tournament.name}`}
+          value={tournament.name}
+          maxLength={128}
+          onCommit={(name) => patch(tournament, { name })}
+        />
+      ),
+    },
+    {
+      header: 'Region',
+      value: (tournament) => tournament.region,
+      render: (tournament) => (
+        <InlineSelect
+          label={`Region of ${tournament.name}`}
+          value={tournament.region ?? ''}
+          options={REGION_OPTIONS}
+          nullLabel="Not set"
+          onCommit={(value) =>
+            patch(tournament, { region: value === '' ? null : (value as Region) })
+          }
+        />
+      ),
+    },
+    {
+      header: 'Starts (your time)',
+      value: (tournament) =>
+        tournament.starts_at === null ? null : new Date(tournament.starts_at).getTime(),
+      render: (tournament) => (
+        <InlineEdit
+          label={`Start of ${tournament.name}`}
+          value={tournament.starts_at === null ? '' : toInputTime(tournament.starts_at)}
+          type="datetime-local"
+          format={(value) => formatTime(fromInputTime(value))}
+          placeholder="Set start"
+          onCommit={(value) => patch(tournament, { starts_at: fromInputTime(value) })}
+        />
+      ),
+    },
+    {
+      header: 'Teams',
+      value: (tournament) => teamsOf(tournament) || null,
+      searchable: true,
+      render: (tournament) =>
+        teamsOf(tournament) || (
+          <button type="button" onClick={() => setOpenId(tournament.id)}>
+            Add teams
+          </button>
+        ),
+    },
+    {
+      header: 'Matches',
+      value: (tournament) => matchesOf(tournament).length,
+      numeric: true,
+      render: (tournament) =>
+        matches.data === null ? '…' : matchesOf(tournament).length,
+    },
+    {
+      header: 'Scores',
+      value: (tournament) => tournament.outdated_schemes.length,
+      render: (tournament) =>
+        tournament.outdated_schemes.length === 0 ? (
+          <span className="admin-muted">—</span>
+        ) : (
+          <span className="admin-actions">
+            <span className="admin-warning">Outdated</span>
+            <button
+              type="button"
+              disabled={rescoring}
+              onClick={() => void rescore(tournament)}
+            >
+              Rescore
+            </button>
+          </span>
+        ),
+    },
+    {
+      header: '',
+      numeric: true,
+      render: (tournament) => (
+        <DeleteButton
+          name={tournament.name}
+          onDelete={() =>
+            run(async () => {
+              await send('DELETE', `/tournaments/${tournament.id}`)
+              setOpenId(null)
+              await reload()
+            }, `Deleted ${tournament.name}`)
+          }
+        >
+          This also deletes its saved scores and its Night Shift event, if it has
+          one. Its matches are kept without a tournament. This can&apos;t be undone.
+        </DeleteButton>
+      ),
+    },
+  ]
+
+  function create() {
+    const name = createName.trim()
+    void run(async () => {
+      await send('POST', '/tournaments', {
+        name,
+        region: createRegion === '' ? null : createRegion,
+        starts_at: createStart === '' ? null : fromInputTime(createStart),
+      })
       setCreateName('')
       setCreateRegion('')
+      setCreateStart('')
       await tournaments.reload()
-    } else {
-      setCreateStatus({ kind: 'error', text: await readError(response) })
-    }
+    }, `Created ${name}`)
   }
 
   return (
     <section>
       <h2>Tournaments</h2>
-      {outdated.length > 0 && (
-        <>
-          <p>
-            Match stats changed since these tournaments were scored. Rescoring replaces
-            their saved scores, using every user team&apos;s current players and items.
-          </p>
-          <ul>
-            {outdated.map((tournament) => (
-              <li key={tournament.id}>
-                {tournament.name}{' '}
-                <button type="button" onClick={() => void rescore(tournament)}>
-                  Rescore
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <AdminStatusMessage status={scoreStatus} />
-      <AdminSelect
-        label="Select tournament"
-        value={selectedId}
-        onChange={selectTournament}
-        placeholder="Choose a tournament"
-        options={allTournaments.map((tournament) => ({
-          value: String(tournament.id),
-          label:
-            tournament.region === null
-              ? tournament.name
-              : `${tournament.name} (${tournament.region})`,
-        }))}
-      />
-
-      {selected !== null && (
-        <>
-          <div className="admin-row">
-            <AdminField label="Name" value={name} onChange={setName} maxLength={128} />
-            <AdminSelect
-              label="Region"
-              value={region}
-              onChange={setRegion}
-              nullLabel="(no region)"
-              options={REGION_OPTIONS}
-            />
-            <button type="button" onClick={() => void saveTournament()}>
-              Save
-            </button>
-          </div>
-          <AdminStatusMessage status={status} />
-
-          <h3>Matches</h3>
-          {selected.matches.length === 0 ? (
-            <p>No matches assigned yet.</p>
-          ) : (
-            <AdminTable
-              columns={[
-                ...matchSummaryColumns,
-                {
-                  header: '',
-                  render: (match: MatchSummary) => (
-                    <button
-                      type="button"
-                      onClick={() => void removeMatch(match.id)}
-                    >
-                      Remove
-                    </button>
-                  ),
-                },
-              ]}
-              rows={selected.matches}
-              rowKey={(match) => match.id}
-            />
-          )}
-
-          <h3>Add match</h3>
-          <AdminSelect
-            label="Match without a tournament"
-            value={addMatchId}
-            onChange={addMatch}
-            placeholder={
-              freeMatches.length === 0 ? 'No unassigned matches' : 'Choose a match'
-            }
-            options={freeMatches.map((match) => ({
-              value: String(match.id),
-              label: `${new Date(match.date_played).toLocaleDateString()} ${
-                match.team1_name
-              } vs ${match.team2_name}`,
-            }))}
-            disabled={freeMatches.length === 0}
-          />
-          <AdminStatusMessage status={addStatus} />
-        </>
+      <p className="admin-hint">
+        Click a cell to edit it. To fill in a past tournament, set its start time, open
+        the row, add the teams that played, then find their matches.
+      </p>
+      {tournaments.data?.some((t) => t.outdated_schemes.length > 0) && (
+        <p className="admin-notice">
+          Match stats changed since some tournaments were scored. Rescoring replaces
+          their saved scores, using every user team&apos;s current players and items.
+        </p>
       )}
 
-      <h3>Create tournament</h3>
-      <div className="admin-row">
-        <AdminField label="Name" value={createName} onChange={setCreateName} maxLength={128} />
+      <CreatePanel
+        title="New tournament"
+        disabled={createName.trim() === ''}
+        onSubmit={create}
+      >
+        <AdminField
+          label="Name"
+          value={createName}
+          onChange={setCreateName}
+          maxLength={128}
+        />
         <AdminSelect
           label="Region"
           value={createRegion}
           onChange={setCreateRegion}
-          nullLabel="(no region)"
+          nullLabel="Not set"
           options={REGION_OPTIONS}
         />
-        <button type="button" onClick={() => void createTournament()}>
-          Create
-        </button>
-      </div>
-      <AdminStatusMessage status={createStatus} />
+        <AdminField
+          label="Starts (your time)"
+          type="datetime-local"
+          value={createStart}
+          onChange={setCreateStart}
+        />
+      </CreatePanel>
+
+      <DataTable
+        columns={columns}
+        rows={
+          tournaments.data?.filter((row) => matchesRegion(row.region, region)) ?? null
+        }
+        error={
+          tournaments.error ??
+          matches.error ??
+          teams.error ??
+          teamDetails.error ??
+          players.error
+        }
+        total={tournaments.data?.length ?? 0}
+        rowKey={(tournament) => tournament.id}
+        noun="tournaments"
+        search={search}
+        onSearch={setSearch}
+        filters={<RegionFilter value={region} onChange={setRegion} />}
+        openKey={openId}
+        onOpen={setOpenId}
+        renderDetail={(tournament) => (
+          <div>
+            <TournamentTeams
+              tournament={tournament}
+              teams={teams.data ?? []}
+              details={teamDetails.data ?? []}
+              players={players.data ?? []}
+              onChange={(changes, done) => void patch(tournament, changes, done)}
+            />
+            <h3>Matches</h3>
+            {matchesOf(tournament).length === 0 ? (
+              <p className="admin-hint">No matches assigned yet.</p>
+            ) : (
+              <AdminTable
+                columns={[
+                  ...matchSummaryColumns,
+                  {
+                    header: '',
+                    render: (match) => (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void run(async () => {
+                            await send(
+                              'DELETE',
+                              `/tournaments/${tournament.id}/matches/${match.id}`,
+                            )
+                            await reload()
+                          }, `Removed match from ${tournament.name}`)
+                        }
+                      >
+                        Remove
+                      </button>
+                    ),
+                  },
+                ]}
+                rows={matchesOf(tournament)}
+                rowKey={(match) => match.id}
+              />
+            )}
+            <AdminSelect
+              label="Add a match without a tournament"
+              value=""
+              onChange={(value) =>
+                void run(async () => {
+                  await send('POST', `/tournaments/${tournament.id}/matches`, {
+                    match_id: Number(value),
+                  })
+                  await reload()
+                }, `Added match to ${tournament.name}`)
+              }
+              placeholder={
+                freeMatches.length === 0 ? 'No unassigned matches' : 'Choose a match'
+              }
+              options={freeMatches.map((match) => ({
+                value: String(match.id),
+                label: `${new Date(match.date_played).toLocaleDateString()} ${
+                  match.team1_name
+                } vs ${match.team2_name}`,
+              }))}
+              disabled={freeMatches.length === 0}
+            />
+            {tournament.event_id === null ? (
+              <>
+                <h3>Find matches</h3>
+                <p className="admin-hint">
+                  Set a region and start time to search for this tournament&apos;s
+                  matches.
+                </p>
+              </>
+            ) : (
+              <EventReview
+                // Reloads when the time or teams change.
+                key={`${tournament.starts_at}|${tournament.ends_at}|${tournament.team_ids.join()}`}
+                eventId={tournament.event_id}
+                players={players.data ?? []}
+                onChanged={() => void Promise.all([reload(), players.reload()])}
+              />
+            )}
+          </div>
+        )}
+      />
+      <AdminToast status={status} onDismiss={dismiss} />
     </section>
   )
 }

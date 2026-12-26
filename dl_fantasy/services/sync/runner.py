@@ -27,6 +27,7 @@ from dl_fantasy.models import (
     ReviewStatus,
     SyncRun,
     TournamentEvent,
+    TournamentTeam,
 )
 from dl_fantasy.services import accounts, deadlock_api, heroes
 from dl_fantasy.services.rosters import as_utc
@@ -105,7 +106,20 @@ def _last_success(db: Session) -> datetime | None:
 
 
 def _open_events(db: Session, now: datetime) -> list[TournamentEvent]:
-    """Events running now, still collecting late data, or never fully fetched."""
+    """Events running now, still collecting late data, or never fully fetched.
+
+    An event is also fetched again when a participant's account was linked since,
+    because the last search could not have found that account's matches.
+    """
+    newest_account = {
+        tournament_id: as_utc(created_at)
+        for tournament_id, created_at in db.execute(
+            select(TournamentTeam.tournament_id, func.max(PlayerAccount.created_at))
+            .join(Player, Player.team_id == TournamentTeam.team_id)
+            .join(PlayerAccount, PlayerAccount.player_id == Player.id)
+            .group_by(TournamentTeam.tournament_id)
+        )
+    }
     events = db.scalars(select(TournamentEvent).where(TournamentEvent.starts_at <= now))
     return [
         event
@@ -113,6 +127,10 @@ def _open_events(db: Session, now: datetime) -> list[TournamentEvent]:
         if now <= as_utc(event.ends_at) + LATE_DATA
         or event.last_synced_at is None
         or as_utc(event.last_synced_at) < as_utc(event.ends_at)
+        or (
+            event.tournament_id in newest_account
+            and as_utc(event.last_synced_at) < newest_account[event.tournament_id]
+        )
     ]
 
 
@@ -202,10 +220,12 @@ def _find_matches(db: Session, now: datetime, extra_id: int | None) -> str:
     extra = None if extra_id is None else db.get(TournamentEvent, extra_id)
     if extra is not None and extra not in events:
         events.append(extra)
-    windows = {
-        event.id: (as_utc(event.starts_at), min(now, as_utc(event.ends_at)))
-        for event in events
-    }
+    windows: dict[int, tuple[datetime, datetime]] = {}
+    for event in events:
+        start, end = candidates.search_window(
+            event, candidates.team_ids_of(db, event.tournament_id)
+        )
+        windows[event.id] = (start, min(now, end))
 
     since = now - HISTORY
     last = _last_success(db)

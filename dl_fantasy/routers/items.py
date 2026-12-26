@@ -47,10 +47,11 @@ def _replace_effects(
     """Replace the item's effects with the given list.
 
     Clearing the collection marks the old rows for deletion via the
-    ``delete-orphan`` cascade; the flush assigns the item's id to the new rows
-    (and performs those deletes) before the router commits.
+    ``delete-orphan`` cascade. They are flushed out first: a single flush inserts
+    before it deletes, which breaks the one-effect-per-stat constraint.
     """
     item.effects.clear()
+    db.flush()
     for effect in effects:
         item.effects.append(
             ItemEffect(

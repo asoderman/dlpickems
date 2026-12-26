@@ -1,132 +1,197 @@
 import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Match, MatchSummary, ParticipantAssign, Player } from '../../types'
+import type { Match, MatchSummary, Player, TournamentSummary } from '../../types'
 import { AdminField } from './AdminField'
-import { AdminTable } from './AdminTable'
-import { AdminStatusMessage } from './AdminStatusMessage'
-import { readError, type AdminStatus } from './error'
+import { AdminToast } from './AdminToast'
+import { DataTable, type DataTableColumn } from './DataTable'
+import { DeleteButton } from './DeleteButton'
+import { InlineSelect } from './InlineSelect'
+import { MatchDetail } from './MatchDetail'
 import { matchSummaryColumns } from './MatchSummaryColumns'
-import { ParticipantTable } from './ParticipantTable'
-import { errorStatus, send } from './request'
+import { send } from './request'
+import { useAdminAction } from './useAdminAction'
+
+const NO_TOURNAMENT = 'none'
 
 /**
- * Admin tab for matches: import a match by Valve id and inspect its stats,
- * or view stats for already-imported matches.
+ * Admin tab for matches: import one by its Valve id, set its tournament, and
+ * open a row to see who played.
  */
 export function ManageMatchesTab() {
   const matches = useListFetch<MatchSummary[]>('/matches')
   const players = useListFetch<Player[]>('/players')
+  const tournaments = useListFetch<TournamentSummary[]>('/tournaments')
+  const { status, run, dismiss } = useAdminAction()
 
-  const [matchId, setMatchId] = useState('')
-  const [importStatus, setImportStatus] = useState<AdminStatus | null>(null)
-  const [viewed, setViewed] = useState<Match | null>(null)
+  const [valveId, setValveId] = useState('')
+  const [importing, setImporting] = useState(false)
+  // Remounts the open match so it reloads after being imported again.
+  const [version, setVersion] = useState(0)
+
+  const [search, setSearch] = useState('')
+  const [tournamentFilter, setTournamentFilter] = useState('')
+  const [incompleteOnly, setIncompleteOnly] = useState(false)
+  const [openId, setOpenId] = useState<number | null>(null)
+
+  const tournamentNames = new Map(
+    (tournaments.data ?? []).map((tournament) => [tournament.id, tournament.name]),
+  )
+  const tournamentOptions = (tournaments.data ?? []).map((tournament) => ({
+    value: String(tournament.id),
+    label: tournament.name,
+  }))
+
+  const rows = matches.data?.filter(
+    (match) =>
+      (tournamentFilter === '' ||
+        String(match.tournament_id ?? NO_TOURNAMENT) === tournamentFilter) &&
+      (!incompleteOnly || match.unmatched_accounts > 0),
+  )
 
   async function importMatch() {
-    if (matchId === '') {
-      return
-    }
-    const response = await fetch('/matches/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ match_id: Number(matchId) }),
-    })
-    if (response.ok) {
-      const match = (await response.json()) as Match
-      setViewed(match)
-      setImportStatus({ kind: 'ok', text: `Imported match ${match.valve_match_id}` })
-      setMatchId('')
+    setImporting(true)
+    await run(async () => {
+      const match = await send<Match>('POST', '/matches/import', {
+        match_id: Number(valveId),
+      })
       await matches.reload()
-    } else {
-      setImportStatus({ kind: 'error', text: await readError(response) })
-    }
+      // Make sure the new match isn't filtered out, then open it.
+      setSearch('')
+      setTournamentFilter('')
+      setIncompleteOnly(false)
+      setOpenId(match.id)
+      setVersion((value) => value + 1)
+      setValveId('')
+    }, `Imported match ${valveId}`)
+    setImporting(false)
   }
 
-  async function viewMatch(id: number) {
-    const response = await fetch(`/matches/${id}`)
-    if (response.ok) {
-      setViewed((await response.json()) as Match)
-    } else {
-      setImportStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
-
-  async function assign(match: Match, accountId: number, choice: ParticipantAssign) {
-    try {
-      setViewed(
-        await send<Match>('PUT', `/matches/${match.id}/participants/${accountId}`, choice),
-      )
-      setImportStatus({ kind: 'ok', text: 'Player updated' })
+  const setTournament = (match: MatchSummary, value: string) =>
+    run(async () => {
+      await send('PUT', `/matches/${match.id}/tournament`, {
+        tournament_id: value === '' ? null : Number(value),
+      })
       await matches.reload()
-    } catch (error) {
-      setImportStatus(errorStatus(error))
-    }
-  }
+    }, `Saved ${match.team1_name} vs ${match.team2_name}`)
 
-  const statsColumns = [
-    { header: 'Player', render: (stats: Match['player_stats'][number]) => stats.player_name },
-    { header: 'Kills', render: (stats: Match['player_stats'][number]) => stats.kills },
-    { header: 'Deaths', render: (stats: Match['player_stats'][number]) => stats.deaths },
-    { header: 'Assists', render: (stats: Match['player_stats'][number]) => stats.assists },
-    { header: 'Player dmg', render: (stats: Match['player_stats'][number]) => stats.player_damage },
-    { header: 'Healing', render: (stats: Match['player_stats'][number]) => stats.healing },
-    { header: 'Net worth', render: (stats: Match['player_stats'][number]) => stats.net_worth },
+  const columns: DataTableColumn<MatchSummary>[] = [
+    ...matchSummaryColumns,
+    {
+      header: 'Tournament',
+      value: (match) =>
+        match.tournament_id === null
+          ? null
+          : (tournamentNames.get(match.tournament_id) ?? null),
+      searchable: true,
+      render: (match) => (
+        <InlineSelect
+          label={`Tournament of ${match.team1_name} vs ${match.team2_name}`}
+          value={String(match.tournament_id ?? '')}
+          options={tournamentOptions}
+          nullLabel="None"
+          onCommit={(value) => setTournament(match, value)}
+        />
+      ),
+    },
+    {
+      header: '',
+      numeric: true,
+      render: (match) => (
+        <DeleteButton
+          name={`${match.team1_name} vs ${match.team2_name}`}
+          onDelete={() =>
+            run(async () => {
+              await send('DELETE', `/matches/${match.id}`)
+              setOpenId(null)
+              await matches.reload()
+            }, `Deleted ${match.team1_name} vs ${match.team2_name}`)
+          }
+        >
+          This also deletes the match&apos;s player stats. You can import it again
+          {match.valve_match_id !== null && ` with id ${match.valve_match_id}`}, but
+          players picked for this match only are lost.
+        </DeleteButton>
+      ),
+    },
   ]
 
   return (
     <section>
       <h2>Matches</h2>
-      <div className="admin-row">
+      <p className="admin-hint">
+        Open a row to see who played and link unknown accounts. A match with unknown
+        players is missing their stats.
+      </p>
+
+      <form
+        className="admin-card admin-row"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void importMatch()
+        }}
+      >
         <AdminField
-          label="Match id (Valve match id)"
-          value={matchId}
-          onChange={setMatchId}
+          label="Import by Valve match id"
+          value={valveId}
+          onChange={setValveId}
           type="number"
         />
-        <button type="button" onClick={() => void importMatch()}>
-          Import
+        <button
+          type="submit"
+          className="admin-primary"
+          disabled={valveId === '' || importing}
+        >
+          {importing ? 'Importing…' : 'Import'}
         </button>
-      </div>
-      <AdminStatusMessage status={importStatus} />
+      </form>
 
-      {viewed !== null && (
-        <div>
-          <h3>
-            {viewed.team1_name} vs {viewed.team2_name}
-          </h3>
-          <AdminTable
-            columns={statsColumns}
-            rows={viewed.player_stats}
-            rowKey={(stats) => stats.id}
-          />
-          {[0, 1].map((side) => (
-            <div key={side}>
-              <h4>{side === 0 ? viewed.team1_name : viewed.team2_name} accounts</h4>
-              <ParticipantTable
-                participants={viewed.participants.filter((row) => row.side === side)}
-                players={players.data ?? []}
-                onAssign={(accountId, choice) => void assign(viewed, accountId, choice)}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-
-      <h3>Imported matches</h3>
-      <AdminTable
-        columns={[
-          ...matchSummaryColumns,
-          {
-            header: '',
-            render: (match: MatchSummary) => (
-              <button type="button" onClick={() => void viewMatch(match.id)}>
-                View
-              </button>
-            ),
-          },
-        ]}
-        rows={matches.data ?? []}
+      <DataTable
+        columns={columns}
+        rows={rows ?? null}
+        error={matches.error ?? tournaments.error ?? players.error}
+        total={matches.data?.length ?? 0}
         rowKey={(match) => match.id}
+        noun="matches"
+        search={search}
+        onSearch={setSearch}
+        filters={
+          <>
+            <select
+              aria-label="Filter by tournament"
+              value={tournamentFilter}
+              onChange={(event) => setTournamentFilter(event.target.value)}
+            >
+              <option value="">All tournaments</option>
+              <option value={NO_TOURNAMENT}>No tournament</option>
+              {tournamentOptions.map((tournament) => (
+                <option key={tournament.value} value={tournament.value}>
+                  {tournament.label}
+                </option>
+              ))}
+            </select>
+            <label className="admin-check">
+              <input
+                type="checkbox"
+                checked={incompleteOnly}
+                onChange={(event) => setIncompleteOnly(event.target.checked)}
+              />
+              Unknown players
+            </label>
+          </>
+        }
+        openKey={openId}
+        onOpen={setOpenId}
+        renderDetail={(match) => (
+          <MatchDetail
+            key={version}
+            matchId={match.id}
+            players={players.data ?? []}
+            run={run}
+            onChanged={matches.reload}
+          />
+        )}
       />
+      <AdminToast status={status} onDismiss={dismiss} />
     </section>
   )
 }

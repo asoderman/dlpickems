@@ -279,7 +279,7 @@ def test_deadfrag_links_must_point_to_deadfrag(client: TestClient, db: Session):
     team_id = _team(db, "YFP").id
     good = "https://www.deadfrag.com/teams/yfp"
 
-    ok = client.put(
+    ok = client.patch(
         f"/teams/{team_id}/details", json={"region": "NA", "deadfrag_url": good}
     )
     assert ok.json() == {"region": "NA", "deadfrag_url": good}
@@ -290,7 +290,7 @@ def test_deadfrag_links_must_point_to_deadfrag(client: TestClient, db: Session):
         "https://user@www.deadfrag.com",
         "https://www.deadfrag.com/\nteams",
     ):
-        response = client.put(f"/teams/{team_id}/details", json={"deadfrag_url": bad})
+        response = client.patch(f"/teams/{team_id}/details", json={"deadfrag_url": bad})
         assert response.status_code == 422
 
 
@@ -1267,3 +1267,371 @@ def test_reinserting_players_respects_later_moves(db: Session):
     assert zeno.team_id == saiah.team_id == yfp.id
     assert db.scalar(select(func.count(Player.id))) == count
     assert league.account_id == 4242 and len(league.accounts) == 2
+
+
+def test_delete_player_clears_saved_references(client: TestClient, db: Session):
+    match = _import(db)
+    db.commit()
+    row = match.participants[0]
+    account_id, player_id = row.account_id, row.player_id
+    assert player_id is not None
+    row.manual = True
+    candidate = MatchCandidate(
+        valve_match_id=1,
+        started_at=datetime(2026, 1, 1, tzinfo=UTC),
+        data={},
+        overrides={"5": player_id, "6": player_id + 1},
+    )
+    move = ReviewItem(
+        kind=ReviewKind.ROSTER, key="roster:x", payload={"player_id": player_id}
+    )
+    db.add_all([candidate, move])
+    db.commit()
+
+    response = client.delete(f"/players/{player_id}")
+
+    assert response.status_code == 204
+    db.expire_all()
+    assert candidate.overrides == {"6": player_id + 1}
+    assert db.scalar(select(ReviewItem).where(ReviewItem.key == "roster:x")) is None
+    participants = client.get(f"/matches/{match.id}").json()["participants"]
+    freed = next(p for p in participants if p["account_id"] == account_id)
+    assert (freed["player_id"], freed["manual"]) == (None, False)
+
+
+def test_delete_match_then_its_team(client: TestClient, db: Session):
+    match = _import(db)
+    db.commit()
+    match_id, team_id = match.id, match.team1_id
+    rejected = ReviewItem(
+        kind=ReviewKind.ACCOUNT,
+        key="account:1",
+        payload={"account_id": 1, "team_id": team_id},
+        status=ReviewStatus.REJECTED,
+    )
+    db.add(rejected)
+    db.commit()
+
+    blocked = client.delete(f"/teams/{team_id}")
+    assert blocked.status_code == 409
+    assert "played matches" in blocked.json()["detail"]
+
+    assert client.delete(f"/matches/{match_id}").status_code == 204
+    assert client.delete(f"/teams/{team_id}").status_code == 204
+    db.expire_all()
+    assert all(p["team_id"] != team_id for p in client.get("/players").json())
+    assert rejected.status is ReviewStatus.REJECTED
+
+
+def test_delete_tournament_removes_its_event(
+    client: TestClient, night: TournamentEvent
+):
+    assert client.delete(f"/tournaments/{night.tournament_id}").status_code == 204
+    assert client.get("/review/events").json() == []
+
+
+# --- Tournament times and participants ---
+
+
+def test_backfill_a_tournament_from_its_date_and_teams(
+    client: TestClient, db: Session, fake_api
+):
+    ids = [_team(db, "Cloud9").id, _team(db, "YFP").id]
+    created = client.post(
+        "/tournaments",
+        json={
+            "name": "Winter Cup",
+            "region": "NA",
+            "starts_at": "2026-12-03T00:00:00Z",
+            "team_ids": ids,
+        },
+    )
+    assert created.status_code == 201
+    row = client.get("/tournaments").json()[0]
+    assert row["team_ids"] == ids
+    assert row["starts_at"] == "2026-12-03T00:00:00Z"
+    assert row["ends_at"] == "2026-12-03T05:00:00Z"
+
+    # Long after the usual history, only the event's own window finds it.
+    assert runner.find_matches(db, NOW + timedelta(days=200)).ok
+
+    detail = client.get(f"/review/events/{row['event_id']}").json()
+    assert detail["series_number"] is None and detail["deadfrag_url"] is None
+    assert detail["team_names"] == ["Cloud9", "YFP"]
+    states = {c["valve_match_id"]: c["state"] for c in detail["candidates"]}
+    assert states[147787526] == states[147812257] == "ready"
+    done = client.post(
+        f"/review/events/{row['event_id']}/approve", json={"match_ids": [147787526]}
+    )
+    assert done.status_code == 200
+    match = db.scalar(select(Match))
+    assert match is not None and match.tournament_id == row["id"]
+
+
+def test_participants_decide_which_matches_are_offered(client: TestClient, db: Session):
+    night = _na_event(db, 67, date(2026, 12, 2))
+    home, a = _new_team(db, "A", 100)
+    # Another region doesn't matter once a team is listed.
+    away, b = _new_team(db, "B", 200, Region.EU)
+    _, c = _new_team(db, "C", 300)
+    start, end = night.starts_at, night.ends_at
+    hour = timedelta(hours=1)
+    candidates.store_lobbies(
+        db,
+        [
+            _lobby(1, start - 3 * hour, a, b),
+            _lobby(2, start - hour, a, b),
+            _lobby(3, start, a, b),
+            _lobby(4, start + hour, a, c),
+            _lobby(5, start + 2 * hour, a, range(900, 906)),
+            _lobby(6, start + 3 * hour, c, range(910, 916)),
+            _lobby(7, end + hour, a, b),
+        ],
+    )
+    db.commit()
+
+    url = f"/tournaments/{night.tournament_id}"
+    response = client.patch(url, json={"add_team_ids": [home.id, away.id]})
+
+    assert response.status_code == 200
+    assert _states(db, night) == {
+        2: "check",
+        3: "ready",
+        5: "needs_linking",
+        7: "check",
+    }
+    assert client.patch(url, json={"add_team_ids": [999]}).status_code == 404
+    assert (
+        client.patch(url, json={"remove_team_ids": [home.id, away.id]}).status_code
+        == 200
+    )
+    assert 4 in _states(db, night) and 2 not in _states(db, night)
+
+
+def test_changes_that_need_another_search(client: TestClient, db: Session, fake_api):
+    night = _na_event(db, 67, date(2026, 12, 2))
+    db.commit()
+    later = datetime.now(UTC) + timedelta(days=60)
+    url = f"/tournaments/{night.tournament_id}"
+
+    def due() -> bool:
+        return night in runner._open_events(db, later)
+
+    def search() -> None:
+        assert runner.find_matches(db, later).ok
+        assert not due()
+
+    search()
+    client.patch(url, json={"add_team_ids": [_team(db, "Cloud9").id]})
+    assert due()
+    search()
+    client.patch(url, json={"starts_at": "2026-12-03T01:00:00Z"})
+    assert due()
+    search()
+    accounts.link_account(db, _player(db, "Zeno"), C9_LOMEIN)
+    linked = db.scalar(
+        select(PlayerAccount).where(PlayerAccount.account_id == C9_LOMEIN)
+    )
+    assert linked is not None
+    linked.created_at = later + timedelta(hours=1)
+    db.commit()
+    assert due()
+
+
+def test_start_time_of_a_night_shift_added_by_name(client: TestClient, db: Session):
+    name = "Deadlock Night Shift #50 - North America"
+    body = {"name": name, "region": "NA", "starts_at": "2026-08-06T23:00:00Z"}
+    assert client.post("/tournaments", json=body).status_code == 201
+
+    event_row = db.scalar(select(TournamentEvent))
+    assert event_row is not None and event_row.number == 50
+
+
+def test_start_time_needs_a_region(client: TestClient):
+    start = "2026-08-06T23:00:00Z"
+    bad = client.post("/tournaments", json={"name": "Cup", "starts_at": start})
+    assert bad.status_code == 400
+    assert client.get("/tournaments").json() == []
+
+    body = {"name": "Cup", "region": "NA", "starts_at": start}
+    url = f"/tournaments/{client.post('/tournaments', json=body).json()['id']}"
+    assert client.patch(url, json={"region": None}).status_code == 400
+    assert client.patch(url, json={"region": "EU"}).status_code == 200
+
+
+def test_other_tournaments_do_not_follow_the_weekly_schedule(
+    client: TestClient, db: Session
+):
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    schedule.ensure_upcoming(db, now)
+    db.commit()
+    start = datetime(2027, 1, 10, tzinfo=UTC)
+    body = {"name": "Cup", "region": "NA", "starts_at": start.isoformat()}
+    cup_id = client.post("/tournaments", json=body).json()["id"]
+    cup = db.scalar(
+        select(TournamentEvent).where(TournamentEvent.tournament_id == cup_id)
+    )
+    first = db.scalar(
+        select(TournamentEvent).where(
+            TournamentEvent.region == Region.NA, TournamentEvent.series_number == 70
+        )
+    )
+    assert cup is not None and first is not None
+
+    schedule.skip_week(db, first, now)
+    schedule.renumber(db, first, 80, now)
+
+    assert rosters.as_utc(cup.starts_at) == start and cup.number is None
+    with pytest.raises(schedule.ScheduleError):
+        schedule.skip_week(db, cup, now)
+
+
+def test_match_dates_name_their_timezone(client: TestClient, db: Session):
+    match = _import(db)
+    db.commit()
+    db.expire_all()
+
+    listed = client.get("/matches").json()[0]["date_played"]
+    assert listed.endswith("Z")
+    assert client.get(f"/matches/{match.id}").json()["date_played"] == listed
+
+
+# --- Fixes from the admin review ---
+
+
+def test_scrim_before_an_event_does_not_affect_its_bracket(
+    client: TestClient, db: Session
+):
+    night = _na_event(db, 67, date(2026, 12, 2))
+    (first, a), (second, b), (third, c) = (
+        _new_team(db, name, start)
+        for name, start in (("A", 100), ("B", 200), ("C", 300))
+    )
+    hour = timedelta(hours=1)
+    candidates.store_lobbies(
+        db,
+        [_lobby(1, night.starts_at - hour, a, b), _lobby(2, night.starts_at, b, c)],
+    )
+    db.commit()
+    client.patch(
+        f"/tournaments/{night.tournament_id}",
+        json={"add_team_ids": [first.id, second.id, third.id]},
+    )
+
+    assert _states(db, night) == {1: "check", 2: "ready"}
+
+
+def test_deleting_a_stand_in_returns_the_account_to_its_owner(
+    client: TestClient, db: Session
+):
+    match = _import(db)
+    zeno, account = _player(db, "Zeno"), CLOUD9["Zeno"]
+    before = {s.player_id: s.kills for s in match.player_match_stats}
+    db.commit()
+    sub = client.post("/players", json={"name": "Sub"}).json()["id"]
+    url = f"/matches/{match.id}/participants/{account}"
+    assert client.put(url, json={"player_id": sub}).status_code == 200
+
+    assert client.delete(f"/players/{sub}").status_code == 204
+
+    db.expire_all()
+    row = next(p for p in match.participants if p.account_id == account)
+    assert (row.player_id, row.manual) == (zeno.id, False)
+    assert {s.player_id: s.kills for s in match.player_match_stats} == before
+
+
+def test_deleted_team_games_do_not_count_for_the_next_team(
+    client: TestClient, db: Session
+):
+    old, _ = _new_team(db, "Old", 400)
+    moved, stayed = db.scalars(
+        select(Player).where(Player.team_id == old.id).limit(2)
+    ).all()
+    cloud9 = _team(db, "Cloud9").id
+    day = timedelta(days=1)
+    rosters.change_team(db, moved, cloud9, effective_at=NOW + day)
+    db.commit()
+
+    assert client.delete(f"/teams/{old.id}").status_code == 204
+    db.expire_all()
+    client.patch(f"/players/{stayed.id}", json={"team_id": cloud9})
+
+    history = rosters.TeamHistory(db)
+    assert history(moved, NOW) is None and history(moved, NOW + 2 * day) == cloud9
+    assert history(stayed, NOW) is None and stayed.team_id == cloud9
+    # Correcting the date they joined keeps that.
+    rosters.change_team(db, moved, cloud9, effective_at=NOW - day)
+    history = rosters.TeamHistory(db)
+    assert history(moved, NOW - 2 * day) is None and history(moved, NOW) == cloud9
+
+
+def test_night_shift_region_cannot_change(client: TestClient, db: Session):
+    night = _na_event(db, 67, date(2026, 12, 2))
+    db.commit()
+    url = f"/tournaments/{night.tournament_id}"
+
+    refused = client.patch(url, json={"region": "EU"})
+
+    assert refused.status_code == 400 and "Night Shift" in refused.json()["detail"]
+    assert client.patch(url, json={"region": "NA"}).status_code == 200
+
+
+def test_move_match_between_tournaments(client: TestClient, db: Session):
+    match = _import(db)
+    db.commit()
+    first, second = (
+        client.post("/tournaments", json={"name": name}).json()["id"] for name in "AB"
+    )
+    url = f"/matches/{match.id}/tournament"
+    for tournament_id in (first, second):
+        moved = client.put(url, json={"tournament_id": tournament_id})
+        assert moved.json()["tournament_id"] == tournament_id
+
+    assert client.put(url, json={"tournament_id": 999}).status_code == 404
+    current = client.get(f"/matches/{match.id}").json()["tournament_id"]
+    assert current == second
+    assert client.put(url, json={"tournament_id": None}).json()["tournament_id"] is None
+
+
+def test_implausible_years_are_rejected(client: TestClient, db: Session):
+    night = _na_event(db, 67, date(2026, 12, 2))
+    db.commit()
+    start = "0026-12-02T19:00:00Z"
+    body = {"name": "Cup", "region": "NA", "starts_at": start}
+    event_body = {"region": "NA", "series_number": 5, "day": "0026-12-02"}
+
+    for response in (
+        client.post("/tournaments", json=body),
+        client.patch(f"/tournaments/{night.tournament_id}", json={"starts_at": start}),
+        client.patch(f"/review/events/{night.id}", json={"starts_at": start}),
+        client.post("/review/events", json=event_body),
+    ):
+        assert response.status_code == 422, response.text
+
+
+def test_edits_only_change_what_they_name(client: TestClient, db: Session):
+    ids = [_team(db, "Cloud9").id, _team(db, "YFP").id]
+    cup = client.post("/tournaments", json={"name": "Cup"}).json()["id"]
+    for team_id in (*ids, ids[0]):  # adding one twice is harmless
+        done = client.patch(f"/tournaments/{cup}", json={"add_team_ids": [team_id]})
+        assert done.status_code == 200
+    assert client.get("/tournaments").json()[0]["team_ids"] == ids
+
+    link = "https://www.deadfrag.com/teams/x"
+    client.patch(f"/teams/{ids[0]}/details", json={"deadfrag_url": link})
+    details = client.get(f"/teams/{ids[0]}/details").json()
+    assert details == {"region": "NA", "deadfrag_url": link}
+
+    scheme = client.post("/scoring-schemes", json={"name": "S"}).json()
+    url = f"/scoring-schemes/{scheme['id']}"
+    client.patch(url, json={"points": {"kills": 8}})
+    client.patch(url, json={"points": {"deaths": -2}})
+    points = client.get(url).json()["points"]
+    assert points == {**scheme["points"], "kills": 8, "deaths": -2}
+
+
+def test_steam_id64_is_not_an_account_id(client: TestClient, db: Session):
+    too_big = {"account_id": 76561198867323341}
+    player_url = f"/players/{_player(db, 'Zeno').id}"
+    assert client.patch(player_url, json=too_big).status_code == 422
+    assert client.post("/players", json={"name": "Z", **too_big}).status_code == 422

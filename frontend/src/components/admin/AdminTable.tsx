@@ -14,23 +14,25 @@ type AdminTableProps<T> = {
 /** A generic structural table used to display admin data (e.g. rosters, stats). */
 export function AdminTable<T>({ columns, rows, rowKey }: AdminTableProps<T>) {
   return (
-    <table className="admin-table">
-      <thead>
-        <tr>
-          {columns.map((column) => (
-            <th key={column.header}>{column.header}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={rowKey(row)}>
+    <div className="admin-scroll">
+      <table className="admin-table">
+        <thead>
+          <tr>
             {columns.map((column) => (
-              <td key={column.header}>{column.render(row)}</td>
+              <th key={column.header}>{column.header}</th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={rowKey(row)}>
+              {columns.map((column) => (
+                <td key={column.header}>{column.render(row)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }

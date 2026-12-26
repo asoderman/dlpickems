@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
 import type {
   Candidate,
@@ -83,9 +83,9 @@ export function EventReview({
   }
 
   return (
-    <section>
+    <section className="admin-event">
       <h3>{detail.name}</h3>
-      <p>
+      <p className="admin-hint">
         {formatTime(detail.starts_at)} to {formatTime(detail.ends_at)}
         {detail.deadfrag_url !== null && (
           <>
@@ -96,6 +96,14 @@ export function EventReview({
           </>
         )}
       </p>
+      {detail.team_names.length > 0 ? (
+        <p>Showing matches between {detail.team_names.join(', ')}.</p>
+      ) : (
+        <p className="admin-hint">
+          No participants set, so every match that could fit is shown. List the teams
+          under Tournaments to narrow it down.
+        </p>
+      )}
       <EventSettings
         key={`${detail.starts_at}|${detail.ends_at}|${detail.series_number}`}
         event={detail}
@@ -103,76 +111,85 @@ export function EventReview({
         onSave={(patch) => void act(() => send('PATCH', url, patch), 'Saved')}
       />
       {upcoming ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            void act(
-              () => send('POST', `${url}/skip`),
-              'Moved this and later events back a week',
-            )
-          }
-        >
-          No event that week
-        </button>
+        detail.series_number !== null && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void act(
+                () => send('POST', `${url}/skip`),
+                'Moved this and later events back a week',
+              )
+            }
+          >
+            No event that week
+          </button>
+        )
       ) : (
         <button
           type="button"
           disabled={busy}
           onClick={() =>
-            void act(() => send('POST', `${url}/search`), 'Searched again')
+            void act(() => send('POST', `${url}/search`), 'Search finished')
           }
         >
-          Search again
+          {detail.last_synced_at === null ? 'Find matches' : 'Search again'}
         </button>
       )}
 
       {detail.candidates.length === 0 && !upcoming && (
-        <p>No possible matches found. Teams need linked Steam accounts to be found.</p>
+        <p>
+          {detail.last_synced_at === null
+            ? 'Not searched yet.'
+            : 'No possible matches found. Teams need linked Steam accounts to be found.'}
+        </p>
       )}
       {detail.candidates.map((row, index) => (
-        <div key={row.valve_match_id} className="admin-candidate">
+        <Fragment key={row.valve_match_id}>
           {(index === 0 || detail.candidates[index - 1].series !== row.series) &&
             row.series > 0 && <h4>Series {row.series}</h4>}
-          <CandidateRow
-            candidate={row}
-            players={players}
-            ticked={isTicked(row)}
-            onTick={(ticked) =>
-              setChoices({ ...choices, [row.valve_match_id]: ticked })
-            }
-            onReject={() =>
-              void act(
-                () =>
-                  send('POST', `${url}/approve`, {
-                    reject_ids: [row.valve_match_id],
-                  }),
-                `Rejected match ${row.valve_match_id}`,
-              )
-            }
-            onRestore={() =>
-              void act(
-                () => send('POST', `${url}/candidates/${row.valve_match_id}/restore`),
-                `Restored match ${row.valve_match_id}`,
-              )
-            }
-            onAssign={(accountId, choice) =>
-              void act(
-                () =>
-                  send(
-                    'PUT',
-                    `/review/candidates/${row.valve_match_id}/accounts/${accountId}`,
-                    choice,
-                  ),
-                'Player updated',
-              )
-            }
-          />
-        </div>
+          <div className="admin-candidate">
+            <CandidateRow
+              candidate={row}
+              players={players}
+              ticked={isTicked(row)}
+              onTick={(ticked) =>
+                setChoices({ ...choices, [row.valve_match_id]: ticked })
+              }
+              onReject={() =>
+                void act(
+                  () =>
+                    send('POST', `${url}/approve`, {
+                      reject_ids: [row.valve_match_id],
+                    }),
+                  `Rejected match ${row.valve_match_id}`,
+                )
+              }
+              onRestore={() =>
+                void act(
+                  () => send('POST', `${url}/candidates/${row.valve_match_id}/restore`),
+                  `Restored match ${row.valve_match_id}`,
+                )
+              }
+              onAssign={(accountId, choice) =>
+                void act(
+                  () =>
+                    send(
+                      'PUT',
+                      `/review/candidates/${row.valve_match_id}/accounts/${accountId}`,
+                      choice,
+                    ),
+                  'Player updated',
+                )
+              }
+            />
+          </div>
+        </Fragment>
       ))}
       {open.length > 0 && (
         <button
           type="button"
+          className="admin-primary"
           disabled={busy || approved.length + rejected.length === 0}
           onClick={approve}
         >
@@ -209,29 +226,31 @@ function CandidateRow({
 
   return (
     <>
-      <label>
+      <div className="admin-candidate__summary">
+        <label>
+          {open && (
+            <input
+              type="checkbox"
+              checked={ticked}
+              onChange={(e) => onTick(e.target.checked)}
+            />
+          )}{' '}
+          <strong>{title}</strong> · {formatTime(candidate.started_at)} ·{' '}
+          {Math.round(candidate.duration_s / 60)} min{winner !== undefined && ' · '}
+          {winner !== undefined && `${winner.team_name ?? 'Unknown team'} won`}
+        </label>
+        <span className={`admin-badge admin-badge--${state}`}>{STATE_LABELS[state]}</span>
         {open && (
-          <input
-            type="checkbox"
-            checked={ticked}
-            onChange={(e) => onTick(e.target.checked)}
-          />
-        )}{' '}
-        <strong>{title}</strong> · {formatTime(candidate.started_at)} ·{' '}
-        {Math.round(candidate.duration_s / 60)} min ·{' '}
-        {winner !== undefined && `${winner.team_name ?? 'Unknown team'} won · `}
-        {STATE_LABELS[state]}
-      </label>{' '}
-      {open && (
-        <button type="button" onClick={onReject}>
-          Reject
-        </button>
-      )}
-      {state === 'rejected' && (
-        <button type="button" onClick={onRestore}>
-          Restore
-        </button>
-      )}
+          <button type="button" onClick={onReject}>
+            Reject
+          </button>
+        )}
+        {state === 'rejected' && (
+          <button type="button" onClick={onRestore}>
+            Restore
+          </button>
+        )}
+      </div>
       {candidate.notes.length > 0 && (
         <ul>
           {candidate.notes.map((note) => (
@@ -242,7 +261,7 @@ function CandidateRow({
       <details>
         <summary>Players (match {candidate.valve_match_id})</summary>
         {state === 'imported' ? (
-          <p>Edit this match&apos;s players under Manage Matches.</p>
+          <p>Edit this match&apos;s players under Matches.</p>
         ) : (
           sides.map((side, index) => (
             <div key={index}>
@@ -277,13 +296,13 @@ function EventSettings({
   event: EventDetail
   busy: boolean
   onSave: (patch: {
-    series_number: number
+    series_number?: number
     starts_at: string
     ends_at: string
     deadfrag_url?: string
   }) => void
 }) {
-  const [number, setNumber] = useState(String(event.series_number))
+  const [number, setNumber] = useState(String(event.series_number ?? ''))
   const [start, setStart] = useState(toInputTime(event.starts_at))
   const [end, setEnd] = useState(toInputTime(event.ends_at))
   const [link, setLink] = useState(event.deadfrag_url ?? '')
@@ -292,7 +311,14 @@ function EventSettings({
     <details>
       <summary>Edit event</summary>
       <div className="admin-row">
-        <AdminField label="Number" type="number" value={number} onChange={setNumber} />
+        {event.series_number !== null && (
+          <AdminField
+            label="Number"
+            type="number"
+            value={number}
+            onChange={setNumber}
+          />
+        )}
         <AdminField
           label="Starts (your time)"
           type="datetime-local"
@@ -308,10 +334,15 @@ function EventSettings({
         <AdminField label="Deadfrag link" value={link} onChange={setLink} />
         <button
           type="button"
-          disabled={busy || number === '' || start === '' || end === ''}
+          disabled={
+            busy ||
+            (event.series_number !== null && number === '') ||
+            start === '' ||
+            end === ''
+          }
           onClick={() =>
             onSave({
-              series_number: Number(number),
+              ...(event.series_number !== null && { series_number: Number(number) }),
               starts_at: fromInputTime(start),
               ends_at: fromInputTime(end),
               // Unchanged links keep following the region's schedule.

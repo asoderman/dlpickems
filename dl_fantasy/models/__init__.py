@@ -27,6 +27,7 @@ from dl_fantasy.models.tracking import (
     SyncRun,
     TeamDetails,
     TournamentEvent,
+    TournamentTeam,
 )
 from dl_fantasy.models.user import User, UserRole
 from dl_fantasy.models.user_team import UserTeam, UserTeamPlayer
@@ -58,6 +59,7 @@ __all__ = [
     "TeamDetails",
     "Tournament",
     "TournamentEvent",
+    "TournamentTeam",
     "User",
     "UserRole",
     "UserScore",

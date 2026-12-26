@@ -35,7 +35,7 @@ export function ParticipantTable({
                 {row.manual && (
                   <>
                     {' '}
-                    (this match only){' '}
+                    <span className="admin-muted">(this match only)</span>{' '}
                     <button
                       type="button"
                       onClick={() => onAssign(row.account_id, { player_id: null })}

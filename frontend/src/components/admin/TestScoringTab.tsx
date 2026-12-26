@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
+import { statLabel } from '../../itemEffects'
 import type {
   Item,
   MatchSummary,
@@ -94,8 +95,8 @@ export function TestScoringTab() {
       .map((slot) => ({
         player_id: Number(slot.playerId),
         item_ids: slot.items
-          .map(Number)
-          .filter((itemId) => !Number.isNaN(itemId)),
+          .filter((itemId) => itemId !== '')
+          .map(Number),
       }))
     if (lineup.length === 0) {
       setStatus({ kind: 'error', text: 'Add at least one player to the test lineup.' })
@@ -136,7 +137,7 @@ export function TestScoringTab() {
     },
     ...(['kills', 'deaths', 'assists', 'damage', 'healing', 'net_worth'] as const).map(
       (key) => ({
-        header: key,
+        header: statLabel(key),
         render: (p: ResultPlayer) => (p.points[key] ?? 0).toFixed(1),
       }),
     ),
@@ -146,75 +147,88 @@ export function TestScoringTab() {
   return (
     <section>
       <h2>Test Scoring</h2>
-      <p>
+      <p className="admin-hint">
         Draft a temporary lineup (you can attach items to each player) and score
         it against a set of matches or a tournament. Nothing here is saved.
       </p>
-      <div className="admin-row">
-        <AdminSelect
-          label="Scoring scheme"
-          value={schemeId}
-          onChange={setSchemeId}
-          placeholder="(default scheme)"
-          options={schemeOptions}
-        />
-        <AdminSelect
-          label="Tournament (filters matches)"
-          value={tournamentId}
-          onChange={(value) => {
-            setTournamentId(value)
-            setSelectedMatchIds(new Set())
-          }}
-          placeholder="(any match)"
-          options={tournamentOptions}
-        />
-      </div>
-
-      <h4>Matches</h4>
-      <div className="admin-check-list">
-        {matchPool.map((match) => (
-          <label key={match.id} className="admin-check">
-            <input
-              type="checkbox"
-              checked={selectedMatchIds.has(match.id)}
-              onChange={() => toggleMatch(match.id)}
-            />
-            {match.team1_name} vs {match.team2_name}
-          </label>
-        ))}
-        {matchPool.length === 0 && <p>No matches to select.</p>}
-      </div>
-
-      <h4>Test lineup</h4>
-      {slots.map((slot, index) => (
-        <div key={index} className="admin-row">
+      <div className="admin-card">
+        <div className="admin-row">
           <AdminSelect
-            label={`Slot ${index + 1}`}
-            value={slot.playerId}
-            onChange={(value) => setSlot(index, { playerId: value })}
-            placeholder="Choose a player"
-            options={playerOptions}
+            label="Scoring scheme"
+            value={schemeId}
+            onChange={setSchemeId}
+            nullLabel="(default scheme)"
+            options={schemeOptions}
           />
-          {([0, 1, 2] as const).map((position) => (
-            <AdminSelect
-              key={position}
-              label={`Item ${position + 1}`}
-              value={slot.items[position]}
-              onChange={(value) => setSlotItem(index, position, value)}
-              nullLabel="(none)"
-              options={itemOptions}
-            />
-          ))}
+          <AdminSelect
+            label="Tournament (filters matches)"
+            value={tournamentId}
+            onChange={(value) => {
+              setTournamentId(value)
+              setSelectedMatchIds(new Set())
+            }}
+            nullLabel="(any match)"
+            options={tournamentOptions}
+          />
         </div>
-      ))}
 
-      <button type="button" onClick={() => void score()} disabled={busy}>
-        {busy ? 'Scoring…' : 'Score test lineup'}
-      </button>
-      <AdminStatusMessage status={status} />
+        <h3>Matches</h3>
+        <div className="admin-check-list">
+          {matchPool.map((match) => (
+            <label key={match.id} className="admin-check">
+              <input
+                type="checkbox"
+                checked={selectedMatchIds.has(match.id)}
+                onChange={() => toggleMatch(match.id)}
+              />
+              {match.team1_name} vs {match.team2_name}
+              <span className="admin-muted">
+                {new Date(match.date_played).toLocaleDateString()}
+              </span>
+            </label>
+          ))}
+          {matchPool.length === 0 && <p>No matches to select.</p>}
+        </div>
+
+      </div>
+
+      <div className="admin-card">
+        <h3>Test lineup</h3>
+        {slots.map((slot, index) => (
+          <div key={index} className="admin-row">
+            <AdminSelect
+              label={`Slot ${index + 1}`}
+              value={slot.playerId}
+              onChange={(value) => setSlot(index, { playerId: value })}
+              nullLabel="(empty)"
+              options={playerOptions}
+            />
+            {([0, 1, 2] as const).map((position) => (
+              <AdminSelect
+                key={position}
+                label={`Item ${position + 1}`}
+                value={slot.items[position]}
+                onChange={(value) => setSlotItem(index, position, value)}
+                nullLabel="(none)"
+                options={itemOptions}
+              />
+            ))}
+          </div>
+        ))}
+
+        <button
+          type="button"
+          className="admin-primary"
+          onClick={() => void score()}
+          disabled={busy}
+        >
+          {busy ? 'Scoring…' : 'Score test lineup'}
+        </button>
+        <AdminStatusMessage status={status} />
+      </div>
 
       {result !== null && (
-        <div>
+        <div className="admin-card">
           <h3>
             {result.scheme_name} — total: {result.total.toFixed(1)}
           </h3>

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Team, TeamDetails
+from dl_fantasy.services import deletion
 
 router = APIRouter(prefix="/teams", tags=["teams"])
 
@@ -70,6 +71,13 @@ def list_teams(db: DbSession) -> list[Team]:
     return list(db.scalars(select(Team).order_by(Team.id)))
 
 
+# Registered before "/{team_id}", which would otherwise claim this path.
+@router.get("/details", response_model=list[schemas.TeamDetailsRow])
+def list_team_details(db: DbSession) -> list[TeamDetails]:
+    """Every team's saved details; teams without any are left out."""
+    return list(db.scalars(select(TeamDetails).order_by(TeamDetails.team_id)))
+
+
 @router.get("/{team_id}", response_model=schemas.Team)
 def get_team(team_id: int, db: DbSession) -> Team:
     team = db.scalar(
@@ -88,17 +96,36 @@ def get_team_details(team_id: int, db: DbSession) -> TeamDetails:
     return db.get(TeamDetails, team_id) or TeamDetails(team_id=team_id)
 
 
-@router.put("/{team_id}/details", response_model=schemas.TeamDetails)
+@router.patch("/{team_id}/details", response_model=schemas.TeamDetails)
 def set_team_details(
     team_id: int, payload: schemas.TeamDetails, db: DbSession
 ) -> TeamDetails:
-    """Set the region and Deadfrag page used when reviewing events."""
+    """Set the region or Deadfrag page used when reviewing events.
+
+    Only fields present in the request change; an explicit ``null`` clears one.
+    """
     _ = get_team(team_id, db)
     details = db.get(TeamDetails, team_id)
     if details is None:
         details = TeamDetails(team_id=team_id)
         db.add(details)
-    details.region = payload.region
-    details.deadfrag_url = payload.deadfrag_url
+    for name in payload.model_fields_set:
+        setattr(details, name, getattr(payload, name))
     db.commit()
     return details
+
+
+@router.delete("/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_team(team_id: int, db: DbSession) -> None:
+    team = db.get(Team, team_id)
+    if team is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
+        )
+    try:
+        deletion.delete_team(db, team)
+    except deletion.TeamInUseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from None
+    db.commit()

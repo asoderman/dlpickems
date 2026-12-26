@@ -34,6 +34,8 @@ export type TeamDetails = {
   deadfrag_url: string | null
 }
 
+export type TeamDetailsRow = TeamDetails & { team_id: number }
+
 export type TeamPatch = {
   name: string
 }
@@ -206,17 +208,28 @@ export type Region = 'NA' | 'EU' | 'APAC'
 export type TournamentCreate = {
   name: string
   region?: Region | null
+  starts_at?: string | null
 }
 
 export type TournamentPatch = {
   name?: string
   region?: Region | null
+  /** Moves the end too, keeping the length. */
+  starts_at?: string
+  add_team_ids?: number[]
+  remove_team_ids?: number[]
 }
 
 export type TournamentSummary = {
   id: number
   name: string
   region: Region | null
+  /** Set once the tournament has a start time; its matches are reviewed there. */
+  event_id: number | null
+  starts_at: string | null
+  ends_at: string | null
+  /** The teams taking part. */
+  team_ids: number[]
   /** Scoring schemes whose saved scores no longer match the stats. */
   outdated_schemes: number[]
 }
@@ -250,7 +263,8 @@ export type EventSummary = {
   tournament_id: number
   name: string
   region: Region
-  series_number: number
+  /** Null for tournaments outside the weekly Night Shifts. */
+  series_number: number | null
   starts_at: string
   ends_at: string
   last_synced_at: string | null
@@ -284,7 +298,11 @@ export type Candidate = {
   sides: CandidateSide[]
 }
 
-export type EventDetail = EventSummary & { candidates: Candidate[] }
+export type EventDetail = EventSummary & {
+  /** When there are any, only matches between these teams are offered. */
+  team_names: string[]
+  candidates: Candidate[]
+}
 
 export type Suggestion = {
   id: number

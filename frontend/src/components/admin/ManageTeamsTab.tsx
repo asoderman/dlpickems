@@ -1,173 +1,273 @@
 import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Player, TeamSummary } from '../../types'
+import type {
+  Player,
+  Region,
+  TeamDetails,
+  TeamDetailsRow,
+  TeamSummary,
+} from '../../types'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
-import { AdminTable } from './AdminTable'
-import { AdminStatusMessage } from './AdminStatusMessage'
-import { readError, type AdminStatus } from './error'
-import { TeamDetailsForm } from './TeamDetailsForm'
+import { AdminToast } from './AdminToast'
+import { CreatePanel } from './CreatePanel'
+import { DataTable, type DataTableColumn } from './DataTable'
+import { DeleteButton } from './DeleteButton'
+import { InlineEdit } from './InlineEdit'
+import { InlineSelect } from './InlineSelect'
+import { matchesRegion, REGION_OPTIONS } from './regions'
+import { RegionFilter } from './RegionFilter'
+import { send } from './request'
+import { useAdminAction } from './useAdminAction'
+
+type TeamRow = TeamSummary & TeamDetails & { roster: Player[]; linked: number }
 
 /**
- * Admin tab for managing teams: pick one from a dropdown, rename it, view its
- * roster, and instantly assign free agents (players with no team) to it.
+ * Admin tab for teams: edit names, regions and Deadfrag pages in place, and
+ * open a row for its roster.
  */
 export function ManageTeamsTab() {
   const teams = useListFetch<TeamSummary[]>('/teams')
+  const details = useListFetch<TeamDetailsRow[]>('/teams/details')
   const players = useListFetch<Player[]>('/players')
+  const { status, run, dismiss } = useAdminAction()
 
-  const [selectedId, setSelectedId] = useState('')
-  const [name, setName] = useState('')
-  const [status, setStatus] = useState<AdminStatus | null>(null)
-
-  const [freeAgent, setFreeAgent] = useState('')
-  const [assignStatus, setAssignStatus] = useState<AdminStatus | null>(null)
-
+  const [search, setSearch] = useState('')
+  const [region, setRegion] = useState('')
+  const [openId, setOpenId] = useState<number | null>(null)
   const [createName, setCreateName] = useState('')
-  const [createStatus, setCreateStatus] = useState<AdminStatus | null>(null)
 
-  const allTeams = teams.data ?? []
   const allPlayers = players.data ?? []
-  const selectedTeam = allTeams.find((team) => team.id === Number(selectedId))
-  const roster = allPlayers.filter((player) => player.team_id === Number(selectedId))
-  const freeAgents = allPlayers.filter((player) => player.team_id === null)
+  const freeAgents = allPlayers
+    .filter((player) => player.team_id === null)
+    .toSorted((a, b) => a.name.localeCompare(b.name))
 
-  function selectTeam(value: string) {
-    setSelectedId(value)
-    const team = allTeams.find((t) => t.id === Number(value))
-    if (team !== undefined) {
-      setName(team.name)
-      setStatus(null)
-      setAssignStatus(null)
-    }
-  }
+  const allRows: TeamRow[] | null =
+    teams.data === null || details.data === null || players.data === null
+      ? null
+      : teams.data.map((team) => {
+          const saved = details.data?.find((row) => row.team_id === team.id)
+          const roster = allPlayers.filter((player) => player.team_id === team.id)
+          return {
+            ...team,
+            region: saved?.region ?? null,
+            deadfrag_url: saved?.deadfrag_url ?? null,
+            roster,
+            linked: roster.filter((player) => player.account_id !== null).length,
+          }
+        })
 
-  async function saveTeam() {
-    if (selectedTeam === undefined) {
-      return
-    }
-    if (name === selectedTeam.name || name === '') {
-      setStatus({ kind: 'ok', text: 'No changes to save' })
-      return
-    }
-    const response = await fetch(`/teams/${selectedTeam.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    })
-    if (response.ok) {
-      setStatus({ kind: 'ok', text: 'Saved' })
-      await teams.reload()
-    } else {
-      setStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
+  const saveDetails = (team: TeamRow, changes: Partial<TeamDetails>) =>
+    run(async () => {
+      await send('PATCH', `/teams/${team.id}/details`, changes)
+      await details.reload()
+    }, `Saved ${team.name}`)
 
-  async function assignFreeAgent(value: string) {
-    setFreeAgent(value)
-    if (selectedTeam === undefined || value === '') {
-      return
-    }
-    const player = allPlayers.find((p) => p.id === Number(value))
-    if (player === undefined) {
-      return
-    }
-    const response = await fetch(`/players/${player.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ team_id: selectedTeam.id }),
-    })
-    if (response.ok) {
-      setAssignStatus({ kind: 'ok', text: `Assigned ${player.name} to ${selectedTeam.name}` })
-      setFreeAgent('')
+  const movePlayer = (player: Player, teamId: number | null, done: string) =>
+    run(async () => {
+      await send('PATCH', `/players/${player.id}`, { team_id: teamId })
       await players.reload()
-    } else {
-      setAssignStatus({ kind: 'error', text: await readError(response) })
-    }
-  }
+    }, done)
 
-  async function createTeam() {
-    if (createName === '') {
-      return
-    }
-    const response = await fetch('/teams', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: createName }),
-    })
-    if (response.ok) {
-      setCreateStatus({ kind: 'ok', text: `Created ${createName}` })
+  const columns: DataTableColumn<TeamRow>[] = [
+    {
+      header: 'Name',
+      value: (team) => team.name,
+      searchable: true,
+      render: (team) => (
+        <InlineEdit
+          label={`Name of ${team.name}`}
+          value={team.name}
+          maxLength={32}
+          onCommit={(name) =>
+            run(async () => {
+              await send('PATCH', `/teams/${team.id}`, { name })
+              await teams.reload()
+            }, `Saved ${name}`)
+          }
+        />
+      ),
+    },
+    {
+      header: 'Region',
+      value: (team) => team.region,
+      render: (team) => (
+        <InlineSelect
+          label={`Region of ${team.name}`}
+          value={team.region ?? ''}
+          options={REGION_OPTIONS}
+          nullLabel="Not set"
+          onCommit={(value) =>
+            saveDetails(team, { region: value === '' ? null : (value as Region) })
+          }
+        />
+      ),
+    },
+    {
+      header: 'Deadfrag page',
+      value: (team) => team.deadfrag_url,
+      render: (team) => (
+        <span className="admin-cell-link">
+          <InlineEdit
+            label={`Deadfrag page of ${team.name}`}
+            value={team.deadfrag_url ?? ''}
+            placeholder="Add link"
+            allowEmpty
+            onCommit={(value) =>
+              saveDetails(team, { deadfrag_url: value === '' ? null : value })
+            }
+          />
+          {team.deadfrag_url !== null && (
+            <a
+              href={team.deadfrag_url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Open ${team.name} on Deadfrag`}
+            >
+              ↗
+            </a>
+          )}
+        </span>
+      ),
+    },
+    {
+      header: 'Players',
+      value: (team) => team.roster.length,
+      numeric: true,
+      render: (team) => team.roster.length,
+    },
+    {
+      header: 'Steam linked',
+      value: (team) => team.linked,
+      numeric: true,
+      render: (team) =>
+        team.roster.length === 0 ? (
+          '—'
+        ) : (
+          <span className={team.linked === 0 ? 'admin-warning' : undefined}>
+            {team.linked}/{team.roster.length}
+          </span>
+        ),
+    },
+    {
+      header: '',
+      numeric: true,
+      render: (team) => (
+        <DeleteButton
+          name={team.name}
+          onDelete={() =>
+            run(async () => {
+              await send('DELETE', `/teams/${team.id}`)
+              setOpenId(null)
+              await Promise.all([teams.reload(), details.reload(), players.reload()])
+            }, `Deleted ${team.name}`)
+          }
+        >
+          Its players are kept without a team, and it leaves its tournaments. A team that has played matches
+          can&apos;t be deleted until those matches are. This can&apos;t be undone.
+        </DeleteButton>
+      ),
+    },
+  ]
+
+  function create() {
+    const name = createName.trim()
+    void run(async () => {
+      await send('POST', '/teams', { name })
       setCreateName('')
       await teams.reload()
-    } else {
-      setCreateStatus({ kind: 'error', text: await readError(response) })
-    }
+    }, `Created ${name}`)
   }
 
   return (
     <section>
       <h2>Teams</h2>
-      <AdminSelect
-        label="Select team"
-        value={selectedId}
-        onChange={selectTeam}
-        placeholder="Choose a team"
-        options={allTeams.map((team) => ({ value: String(team.id), label: team.name }))}
-      />
-      {selectedTeam !== undefined && (
-        <>
-          <div className="admin-row">
-            <AdminField label="Name" value={name} onChange={setName} />
-            <button type="button" onClick={() => void saveTeam()}>
-              Save
-            </button>
-          </div>
-          <AdminStatusMessage status={status} />
-          <TeamDetailsForm key={selectedTeam.id} teamId={selectedTeam.id} />
+      <p className="admin-hint">
+        Click a cell to edit it, or open a row for its roster. Night Shift matches are
+        found through linked Steam accounts, so each team needs a few.
+      </p>
 
-          <h3>Roster</h3>
-          {roster.length === 0 ? (
-            <p>No players assigned yet.</p>
-          ) : (
-            <AdminTable
-              columns={[
-                { header: 'Player', render: (player) => player.name },
-                {
-                  header: 'Account id',
-                  render: (player) => player.account_id ?? '—',
-                },
-              ]}
-              rows={roster}
-              rowKey={(player) => player.id}
+      <CreatePanel
+        title="New team"
+        disabled={createName.trim() === ''}
+        onSubmit={create}
+      >
+        <AdminField
+          label="Name"
+          value={createName}
+          onChange={setCreateName}
+          maxLength={32}
+        />
+      </CreatePanel>
+
+      <DataTable
+        columns={columns}
+        rows={allRows?.filter((team) => matchesRegion(team.region, region)) ?? null}
+        error={teams.error ?? details.error ?? players.error}
+        total={allRows?.length ?? 0}
+        rowKey={(team) => team.id}
+        noun="teams"
+        search={search}
+        onSearch={setSearch}
+        filters={<RegionFilter value={region} onChange={setRegion} />}
+        openKey={openId}
+        onOpen={setOpenId}
+        renderDetail={(team) => (
+          <div>
+            <h3>Roster</h3>
+            {team.roster.length === 0 && (
+              <p className="admin-hint">No players assigned yet.</p>
+            )}
+            <ul className="admin-list">
+              {team.roster.map((player) => (
+                <li key={player.id}>
+                  <strong>{player.name}</strong>
+                  {player.account_id === null ? (
+                    <span className="admin-warning">No Steam account</span>
+                  ) : (
+                    <span className="admin-muted">{player.account_id}</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void movePlayer(
+                        player,
+                        null,
+                        `Removed ${player.name} from ${team.name}`,
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <AdminSelect
+              label="Add a player without a team"
+              value=""
+              onChange={(value) => {
+                const player = freeAgents.find((p) => p.id === Number(value))
+                if (player !== undefined) {
+                  void movePlayer(
+                    player,
+                    team.id,
+                    `Added ${player.name} to ${team.name}`,
+                  )
+                }
+              }}
+              placeholder={
+                freeAgents.length === 0 ? 'No free agents' : 'Choose a player'
+              }
+              options={freeAgents.map((player) => ({
+                value: String(player.id),
+                label: player.name,
+              }))}
+              disabled={freeAgents.length === 0}
             />
-          )}
-
-          <h3>Assign free agent</h3>
-          <AdminSelect
-            label="Player without a team"
-            value={freeAgent}
-            onChange={assignFreeAgent}
-            placeholder={
-              freeAgents.length === 0 ? 'No free agents' : 'Choose a player'
-            }
-            options={freeAgents.map((player) => ({
-              value: String(player.id),
-              label: player.name,
-            }))}
-            disabled={freeAgents.length === 0}
-          />
-          <AdminStatusMessage status={assignStatus} />
-        </>
-      )}
-
-      <h3>Create team</h3>
-      <div className="admin-row">
-        <AdminField label="Name" value={createName} onChange={setCreateName} />
-        <button type="button" onClick={() => void createTeam()}>
-          Create
-        </button>
-      </div>
-      <AdminStatusMessage status={createStatus} />
+          </div>
+        )}
+      />
+      <AdminToast status={status} onDismiss={dismiss} />
     </section>
   )
 }

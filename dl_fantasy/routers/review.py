@@ -22,6 +22,7 @@ from dl_fantasy.models import (
     SyncRun,
     Team,
     TournamentEvent,
+    TournamentTeam,
 )
 from dl_fantasy.services import accounts, deadlock_api, heroes, rosters
 from dl_fantasy.services.rosters import as_utc
@@ -141,15 +142,19 @@ def _load_event(db: Session, event_id: int) -> TournamentEvent:
 
 
 def _summary_fields(db: Session, event: TournamentEvent) -> dict:
-    url = event.deadfrag_url or db.scalar(
-        select(EventSchedule.deadfrag_url).where(EventSchedule.region == event.region)
-    )
+    url = event.deadfrag_url
+    if url is None and event.number is not None:
+        url = db.scalar(
+            select(EventSchedule.deadfrag_url).where(
+                EventSchedule.region == event.region
+            )
+        )
     return {
         "id": event.id,
         "tournament_id": event.tournament_id,
         "name": event.tournament.name,
         "region": event.region,
-        "series_number": event.series_number,
+        "series_number": event.number,
         "starts_at": as_utc(event.starts_at),
         "ends_at": as_utc(event.ends_at),
         "last_synced_at": (
@@ -209,6 +214,14 @@ def _to_detail(db: Session, event: TournamentEvent) -> schemas.EventDetail:
     hero_names = heroes.load_names()
     return schemas.EventDetail(
         **_summary_fields(db, event),
+        team_names=list(
+            db.scalars(
+                select(Team.name)
+                .join(TournamentTeam, TournamentTeam.team_id == Team.id)
+                .where(TournamentTeam.tournament_id == event.tournament_id)
+                .order_by(Team.name)
+            )
+        ),
         candidates=[
             _to_candidate(review, hero_names)
             for review in candidates.review_event(db, event)
@@ -262,7 +275,9 @@ def update_event(
             schedule.renumber(db, event, payload.series_number, datetime.now(UTC))
     except schedule.ScheduleError as exc:
         raise _bad_request(exc) from None
-    event.starts_at, event.ends_at = starts_at, ends_at
+    if (starts_at, ends_at) != (as_utc(event.starts_at), as_utc(event.ends_at)):
+        event.starts_at, event.ends_at = starts_at, ends_at
+        event.last_synced_at = None  # the new times have not been searched
     if "deadfrag_url" in payload.model_fields_set:
         event.deadfrag_url = payload.deadfrag_url
     db.commit()

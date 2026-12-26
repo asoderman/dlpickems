@@ -38,11 +38,11 @@ export function SyncStep({
 
   return (
     <>
-      <p>
+      <p className="admin-step">
         <button type="button" disabled={running} onClick={() => void run()}>
           {running ? 'Working…' : label}
-        </button>{' '}
-        {children}
+        </button>
+        <span className="admin-muted">{children}</span>
       </p>
       <AdminStatusMessage status={status ?? before} />
     </>

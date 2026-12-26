@@ -54,7 +54,9 @@ def create_scheme(
     scheme = ScoringScheme(
         name=payload.name,
         # A supplied points map is used as-is; otherwise start from the defaults.
-        points=_points_to_json(payload.points or dict(DEFAULT_SCHEME_POINTS)),
+        points=_points_to_json(payload.points)
+        if payload.points
+        else dict(DEFAULT_SCHEME_POINTS),
         is_default=payload.is_default,
     )
     db.add(scheme)
@@ -97,7 +99,8 @@ def update_scheme(
         )
         scheme.name = payload.name
     if "points" in fields and payload.points is not None:
-        scheme.points = _points_to_json(payload.points)
+        # Stats left out keep their value.
+        scheme.points = {**scheme.points, **_points_to_json(payload.points)}
     if "is_default" in fields and payload.is_default is not None:
         scheme.is_default = payload.is_default
         if payload.is_default:
@@ -119,6 +122,11 @@ def delete_scheme(scheme_id: int, db: DbSession) -> None:
     scheme = db.get(ScoringScheme, scheme_id)
     if scheme is None:
         raise HTTPException(status_code=404, detail="Scoring scheme not found")
+    if scheme.is_default:
+        raise HTTPException(
+            status_code=409,
+            detail="Make another scheme the default before deleting this one",
+        )
     try:
         db.delete(scheme)
         db.commit()
