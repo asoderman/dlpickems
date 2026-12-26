@@ -14,7 +14,7 @@
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: #15002c;
+  background: #000;
   color: var(--dl-off-white);
 }
 
@@ -32,7 +32,7 @@
   align-self: end;
 }
 
-/* Blurred world behind the panel (#Blur), then the panel's tint. */
+/* Blurred world behind the panel (#Blur), then a neutral dim for contrast. */
 .draft-picker__bg {
   position: absolute;
   inset: -40px;
@@ -44,7 +44,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: #15002caa;
+  background: #00000044;
 }
 
 .draft-picker__stage {
