@@ -9,7 +9,15 @@ from sqlalchemy.orm import Session
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Player, PlayerAccount, Team
-from dl_fantasy.services import accounts, avatars, deletion, rosters, steam_ids
+from dl_fantasy.services import (
+    accounts,
+    avatars,
+    deletion,
+    heroes,
+    match_history,
+    rosters,
+    steam_ids,
+)
 
 router = APIRouter(prefix="/players", tags=["players"])
 
@@ -189,6 +197,12 @@ def get_player(player_id: int, db: DbSession) -> Player:
             status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
         )
     return player
+
+
+@router.get("/{player_id}/matches", response_model=list[schemas.PlayerMatch])
+def list_player_matches(player_id: int, db: DbSession) -> list[schemas.PlayerMatch]:
+    _ = get_player(player_id, db)
+    return match_history.player_matches(db, player_id, heroes.load_names())
 
 
 def _avatar_accounts(player_id: int, db: DbSession) -> tuple[int | None, list[int]]:

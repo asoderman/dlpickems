@@ -21,15 +21,12 @@ from sqlalchemy.orm import Session
 from dl_fantasy import schemas
 from dl_fantasy.models import (
     Item,
-    Match,
-    MatchParticipant,
     Player,
-    PlayerMatchStats,
     User,
     UserTeam,
     UserTeamPlayer,
 )
-from dl_fantasy.services import heroes
+from dl_fantasy.services import heroes, match_history
 
 OFFER_SIZE = 3
 # Max players a user can have on their team. Hardcoded for now.
@@ -234,29 +231,23 @@ def recent_matches(
 ) -> list[schemas.RecentMatch]:
     """The player's latest matches, newest first."""
     rows = db.execute(
-        select(PlayerMatchStats, Match.date_played, MatchParticipant.hero_id)
-        .join(Match, Match.id == PlayerMatchStats.match_id)
-        # Stats don't record the hero; the participant they came from does.
-        .outerjoin(
-            MatchParticipant,
-            (MatchParticipant.match_id == PlayerMatchStats.match_id)
-            & (MatchParticipant.player_id == PlayerMatchStats.player_id),
-        )
-        .where(PlayerMatchStats.player_id == player_id)
-        .order_by(Match.date_played.desc(), Match.id.desc())
-        .limit(RECENT_MATCHES)
+        match_history.stats_with_participants(player_id).limit(RECENT_MATCHES)
     )
     return [
         schemas.RecentMatch(
-            match_id=stats.match_id,
-            date_played=date_played,
-            hero_id=hero_id,
-            hero=hero_names.get(hero_id or 0),
+            match_id=match.id,
+            date_played=match.date_played,
+            hero_id=None if participant is None else participant.hero_id,
+            hero=(
+                None
+                if participant is None
+                else hero_names.get(participant.hero_id or 0)
+            ),
             kills=stats.kills,
             deaths=stats.deaths,
             assists=stats.assists,
         )
-        for stats, date_played, hero_id in rows
+        for stats, match, participant in rows
     ]
 
 

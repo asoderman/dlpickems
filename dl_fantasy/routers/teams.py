@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Team, TeamDetails
-from dl_fantasy.services import deletion
+from dl_fantasy.services import deletion, match_history
 
 router = APIRouter(prefix="/teams", tags=["teams"])
 
@@ -88,6 +88,12 @@ def get_team(team_id: int, db: DbSession) -> Team:
             status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
         )
     return team
+
+
+@router.get("/{team_id}/matches", response_model=list[schemas.MatchSummary])
+def list_team_matches(team_id: int, db: DbSession) -> list[schemas.MatchSummary]:
+    _ = get_team(team_id, db)
+    return match_history.team_matches(db, team_id)
 
 
 @router.get("/{team_id}/details", response_model=schemas.TeamDetails)

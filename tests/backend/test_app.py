@@ -19,6 +19,7 @@ from dl_fantasy.models import (
     Item,
     ItemEffect,
     Match,
+    MatchCandidate,
     MatchParticipant,
     Player,
     PlayerMatchStats,
@@ -2393,3 +2394,125 @@ def test_create_player_from_steam_profile_url(client: TestClient):
     bad = client.post("/api/players", json={"name": "Bad", "steam_profile_url": "nope"})
     assert bad.status_code == 400
     assert len(client.get("/api/players").json()) == 1
+
+
+def _add_match(
+    db: Session, day: int, teams: tuple[Team, Team], winning_side: int | None = None
+) -> Match:
+    """A match on ``day``; with a winner, also the lobby it was imported from."""
+    match = Match(
+        valve_match_id=1000 + day,
+        date_played=datetime(2026, 12, day, 20, tzinfo=UTC),
+        team1=teams[0],
+        team2=teams[1],
+    )
+    db.add(match)
+    if winning_side is not None:
+        db.add(
+            MatchCandidate(
+                valve_match_id=1000 + day,
+                started_at=match.date_played,
+                duration_s=1800,
+                winning_side=winning_side,
+                data={},
+            )
+        )
+    db.flush()
+    return match
+
+
+def test_match_results(client: TestClient, db: Session):
+    teams = (Team(name="Buff Enjoyers"), Team(name="Melee Creeps"))
+    tournament = Tournament(name="Night Shift")
+    tournament.matches = [_add_match(db, 3, teams, winning_side=0)]
+    db.add(tournament)
+    _add_match(db, 2, teams, winning_side=1)
+    unknown = _add_match(db, 1, teams)
+    db.commit()
+
+    rows = client.get("/api/matches").json()
+
+    assert [(r["winner"], r["duration_s"], r["tournament_name"]) for r in rows] == [
+        (1, 1800, "Night Shift"),
+        (2, 1800, None),
+        (None, None, None),
+    ]
+    detail = client.get(f"/api/matches/{rows[0]['id']}").json()
+    assert (detail["winner"], detail["duration_s"]) == (1, 1800)
+    assert detail["tournament_name"] == "Night Shift"
+    assert client.get(f"/api/matches/{unknown.id}").json()["winner"] is None
+
+
+def test_match_participants_include_unlinked_accounts(client: TestClient, db: Session):
+    match = _add_match(db, 1, (Team(name="Buff Enjoyers"), Team(name="Melee Creeps")))
+    db.add(
+        MatchParticipant(
+            match_id=match.id,
+            account_id=100,
+            side=1,
+            hero_id=1,
+            player_damage=20000,
+            healing=3000,
+        )
+    )
+    db.commit()
+
+    (row,) = client.get(f"/api/matches/{match.id}").json()["participants"]
+
+    assert (row["player_id"], row["player_name"]) == (None, None)
+    assert (row["hero_id"], row["hero"]) == (1, "Infernus")
+    assert (row["player_damage"], row["healing"]) == (20000, 3000)
+
+
+def test_team_matches(client: TestClient, db: Session):
+    a, b, c = (Team(name=name) for name in ("Buff Enjoyers", "Melee Creeps", "AUSKR"))
+    older = _add_match(db, 1, (a, b), winning_side=0)
+    newer = _add_match(db, 2, (c, a))
+    _add_match(db, 3, (b, c))
+    db.commit()
+
+    rows = client.get(f"/api/teams/{a.id}/matches").json()
+
+    assert [row["id"] for row in rows] == [newer.id, older.id]
+    assert (rows[1]["team1_id"], rows[1]["team2_id"]) == (a.id, b.id)
+    assert client.get("/api/teams/999/matches").status_code == 404
+
+
+def test_player_matches(client: TestClient, db: Session):
+    a, b = Team(name="Buff Enjoyers"), Team(name="Melee Creeps")
+    # Has since moved to the team they played against.
+    player = Player(name="Zergyy", team=b)
+    db.add(player)
+    won = _add_match(db, 3, (b, a), winning_side=1)
+    lost = _add_match(db, 2, (a, b), winning_side=1)
+    no_result = _add_match(db, 1, (a, b))
+    no_participant = _add_match(db, 4, (a, b), winning_side=0)
+    for match, side in [(won, 1), (lost, 0), (no_result, 0), (no_participant, None)]:
+        db.add(
+            PlayerMatchStats(player_id=player.id, match_id=match.id, player_damage=9000)
+        )
+        if side is not None:
+            db.add(
+                MatchParticipant(
+                    match_id=match.id,
+                    account_id=100,
+                    side=side,
+                    hero_id=1,
+                    player_id=player.id,
+                )
+            )
+    db.commit()
+
+    rows = client.get(f"/api/players/{player.id}/matches").json()
+
+    assert [(r["match_id"], r["won"], r["hero"]) for r in rows] == [
+        (no_participant.id, None, None),
+        (won.id, True, "Infernus"),
+        (lost.id, False, "Infernus"),
+        (no_result.id, None, "Infernus"),
+    ]
+    assert rows[0]["team"] is None
+    assert [r["team"]["name"] for r in rows[1:]] == ["Buff Enjoyers"] * 3
+    assert [r["opponent"]["name"] for r in rows[1:]] == ["Melee Creeps"] * 3
+    assert rows[1]["player_damage"] == 9000
+    assert client.get("/api/players/999/matches").status_code == 404

@@ -121,6 +121,18 @@ export type RecentMatch = {
   assists: number
 }
 
+/** One match in a player's history, from their side. */
+export type PlayerMatch = RecentMatch & {
+  player_damage: number
+  healing: number
+  net_worth: number
+  /** Null when it is unknown which side they played on. */
+  team: TeamSummary | null
+  opponent: TeamSummary | null
+  won: boolean | null
+  tournament_name: string | null
+}
+
 /** A player on a user's team, with what they were drafted with. */
 export type DraftedPlayer = {
   id: number
@@ -178,6 +190,7 @@ export type PlayerMatchStats = {
 export type MatchParticipant = {
   account_id: number
   side: number
+  hero_id: number | null
   hero: string | null
   player_id: number | null
   player_name: string | null
@@ -186,6 +199,8 @@ export type MatchParticipant = {
   kills: number
   deaths: number
   assists: number
+  player_damage: number
+  healing: number
   net_worth: number
 }
 
@@ -203,6 +218,10 @@ export type Match = {
   team1_name: string
   team2_name: string
   tournament_id: number | null
+  tournament_name: string | null
+  /** As in MatchSummary. */
+  winner: 1 | 2 | null
+  duration_s: number | null
   player_stats: PlayerMatchStats[]
   participants: MatchParticipant[]
 }
@@ -211,9 +230,15 @@ export type MatchSummary = {
   id: number
   valve_match_id: number | null
   date_played: string
+  team1_id: number
+  team2_id: number
   team1_name: string
   team2_name: string
   tournament_id: number | null
+  tournament_name: string | null
+  /** Which of team1 and team2 won. Both are null when the result is unknown. */
+  winner: 1 | 2 | null
+  duration_s: number | null
   /** Accounts without a player; above zero, the stats are incomplete. */
   unmatched_accounts: number
 }
@@ -259,6 +284,14 @@ export type Tournament = {
   name: string
   region: Region | null
   matches: MatchSummary[]
+}
+
+/** A user team's place on the leaderboard. */
+export type LeaderboardRow = {
+  id: number
+  team_name: string
+  username: string
+  points: number
 }
 
 export type SyncStatus = {

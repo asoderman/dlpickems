@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { heroIconUrl } from '../heroIcons'
+import { HeroIcon } from './HeroIcon'
 import { ItemBadges } from './ItemBadges'
 import { ItemTooltip } from './ItemTooltip'
 import { PlayerAvatar } from './PlayerAvatar'
@@ -233,7 +233,11 @@ function RecentPerformance({ playerId, matches }: RecentPerformanceProps) {
                   </Link>
                 </td>
                 <td>
-                  <HeroIcon heroId={match.hero_id} name={match.hero} />
+                  <HeroIcon
+                    heroId={match.hero_id}
+                    name={match.hero}
+                    className="recent-performance__hero"
+                  />
                 </td>
                 <td>
                   {match.kills} / {match.deaths} / {match.assists}
@@ -244,24 +248,6 @@ function RecentPerformance({ playerId, matches }: RecentPerformanceProps) {
         </table>
       )}
     </div>
-  )
-}
-
-type HeroIconProps = { heroId: number | null; name: string | null }
-
-/** A hero's portrait, or their name when there is no portrait. */
-function HeroIcon({ heroId, name }: HeroIconProps) {
-  const url = heroIconUrl(heroId)
-  const label = name ?? 'Unknown hero'
-  return url !== undefined ? (
-    <img
-      src={url}
-      alt={label}
-      className="recent-performance__hero"
-      draggable={false}
-    />
-  ) : (
-    label
   )
 }
 

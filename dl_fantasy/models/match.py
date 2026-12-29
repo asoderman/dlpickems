@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Literal, override
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from dl_fantasy.models.player_match_stats import PlayerMatchStats
     from dl_fantasy.models.team import Team
     from dl_fantasy.models.tournament import Tournament
-    from dl_fantasy.models.tracking import MatchParticipant
+    from dl_fantasy.models.tracking import MatchCandidate, MatchParticipant
 
 
 class Match(Base):
@@ -57,6 +57,25 @@ class Match(Base):
     participants: Mapped[list[MatchParticipant]] = relationship(
         back_populates="match", passive_deletes=True
     )
+
+    # The lobby the match was imported from, which knows the result. Missing for
+    # matches imported by id that the sync never saw.
+    candidate: Mapped[MatchCandidate | None] = relationship(
+        primaryjoin="foreign(MatchCandidate.valve_match_id) == Match.valve_match_id",
+        uselist=False,
+        viewonly=True,
+    )
+
+    @property
+    def winner(self) -> Literal[1, 2] | None:
+        """Which of ``team1`` and ``team2`` won; None when unknown."""
+        side = None if self.candidate is None else self.candidate.winning_side
+        # Imports store side 0 as team1 and side 1 as team2.
+        return None if side is None else (1 if side == 0 else 2)
+
+    @property
+    def duration_s(self) -> int | None:
+        return None if self.candidate is None else self.candidate.duration_s or None
 
     @property
     def unmatched_accounts(self) -> int:

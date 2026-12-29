@@ -1,11 +1,79 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ListPage } from '../components/ListPage'
-import type { Player } from '../types'
+import { PlayerAvatar } from '../components/PlayerAvatar'
+import { SitePage } from '../components/SitePage'
+import { useFetch } from '../hooks/useFetch'
+import type { Player, TeamSummary } from '../types'
+
+const FREE_AGENTS = 'none'
 
 export function PlayersPage() {
+  const players = useFetch<Player[]>('/players')
+  const teams = useFetch<TeamSummary[]>('/teams')
+  const [search, setSearch] = useState('')
+  const [team, setTeam] = useState('')
+
+  const teamNames = new Map((teams.data ?? []).map(({ id, name }) => [id, name]))
+  const query = search.trim().toLowerCase()
+  const shown = (players.data ?? [])
+    .filter(
+      (player) =>
+        player.name.toLowerCase().includes(query) &&
+        (team === '' || String(player.team_id ?? FREE_AGENTS) === team),
+    )
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+
   return (
-    <ListPage<Player> title="Players" url="/players">
-      {(player) => <Link to={`/players/${player.id}`}>{player.name}</Link>}
-    </ListPage>
+    <SitePage
+      error={players.error ?? teams.error}
+      loading={players.data === null || teams.data === null}
+    >
+      <h1>Players</h1>
+      <div className="filters">
+        <label>
+          Name
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <label>
+          Team
+          <select value={team} onChange={(event) => setTeam(event.target.value)}>
+            <option value="">All teams</option>
+            {(teams.data ?? [])
+              .toSorted((a, b) => a.name.localeCompare(b.name))
+              .map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            <option value={FREE_AGENTS}>Free agents</option>
+          </select>
+        </label>
+      </div>
+      {shown.length === 0 ? (
+        <p>No players found.</p>
+      ) : (
+        <ul className="card-grid">
+          {shown.map((player) => (
+            <li key={player.id}>
+              <Link to={`/players/${player.id}`} className="card">
+                <PlayerAvatar player={player} className="avatar" />
+                <span className="card__text">
+                  <strong>{player.name}</strong>
+                  <small>
+                    {player.team_id !== null
+                      ? teamNames.get(player.team_id)
+                      : 'Free Agent'}
+                  </small>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SitePage>
   )
 }

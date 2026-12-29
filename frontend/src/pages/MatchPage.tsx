@@ -1,40 +1,91 @@
 import { Link, useParams } from 'react-router-dom'
+import { HeroIcon } from '../components/HeroIcon'
+import { ResultBadge } from '../components/ResultBadge'
+import { SitePage } from '../components/SitePage'
+import { StatsTable, type StatsColumn } from '../components/StatsTable'
+import { formatDateTime, formatDuration, formatNumber } from '../format'
 import { useFetch } from '../hooks/useFetch'
-import type { Match } from '../types'
+import type { Match, MatchParticipant } from '../types'
 
-/** TODO: show the players' stats; for now this is only a link target. */
+const COLUMNS: StatsColumn<MatchParticipant>[] = [
+  {
+    header: 'Hero',
+    render: (row) => (
+      <HeroIcon heroId={row.hero_id} name={row.hero} className="hero-icon" />
+    ),
+  },
+  {
+    header: 'Player',
+    render: (row) =>
+      row.player_id !== null ? (
+        <Link to={`/players/${row.player_id}`}>{row.player_name}</Link>
+      ) : (
+        'Unknown player'
+      ),
+  },
+  {
+    header: 'K / D / A',
+    numeric: true,
+    render: (row) => `${row.kills} / ${row.deaths} / ${row.assists}`,
+  },
+  { header: 'Damage', numeric: true, render: (row) => formatNumber(row.player_damage) },
+  { header: 'Healing', numeric: true, render: (row) => formatNumber(row.healing) },
+  { header: 'Souls', numeric: true, render: (row) => formatNumber(row.net_worth) },
+]
+
 export function MatchPage() {
   const { id } = useParams()
   const { data: match, error } = useFetch<Match>(`/matches/${id}`)
 
-  if (error !== null) {
-    return (
-      <main>
-        <p className="error">{error}</p>
-      </main>
-    )
-  }
   if (match === null) {
     return (
-      <main>
-        <p>Loading…</p>
-      </main>
+      <SitePage error={error} loading>
+        {null}
+      </SitePage>
     )
   }
 
+  // Participants on side 0 played for team 1, and side 1 for team 2.
+  const teams = [
+    { id: match.team1_id, name: match.team1_name },
+    { id: match.team2_id, name: match.team2_name },
+  ]
+  const details = [
+    match.tournament_name,
+    formatDateTime(match.date_played),
+    match.duration_s !== null ? formatDuration(match.duration_s) : null,
+  ].filter((detail) => detail !== null)
+
   return (
-    <main>
+    <SitePage>
       <h1>
-        <Link to={`/teams/${match.team1_id}`}>{match.team1_name}</Link> vs{' '}
-        <Link to={`/teams/${match.team2_id}`}>{match.team2_name}</Link>
+        {match.team1_name} <span className="match-list__vs">vs</span>{' '}
+        {match.team2_name}
       </h1>
-      <p>
-        {new Date(match.date_played).toLocaleString(undefined, {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        })}
-      </p>
-      <p>Match details are coming soon.</p>
-    </main>
+      <p className="site-page__subtitle">{details.join(' · ')}</p>
+      {teams.map((team, side) => {
+        const rows = match.participants
+          .filter((row) => row.side === side)
+          .toSorted((a, b) => b.net_worth - a.net_worth)
+        return (
+          <section key={team.id}>
+            <h2 className="match-page__team">
+              <Link to={`/teams/${team.id}`}>{team.name}</Link>
+              {match.winner !== null && <ResultBadge won={match.winner === side + 1} />}
+            </h2>
+            {rows.length === 0 ? (
+              <p>No player stats.</p>
+            ) : (
+              <StatsTable
+                caption={`${team.name}'s players`}
+                columns={COLUMNS}
+                rows={rows}
+                rowKey={(row) => row.account_id}
+              />
+            )}
+          </section>
+        )
+      })}
+    </SitePage>
   )
 }

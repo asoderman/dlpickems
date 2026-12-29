@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../api'
 
+type FetchResult<T> = { url: string; data: T | null; error: string | null }
+
 /**
- * Minimal fetch hook: GET `url` and expose `data` / `error`.
- * Pass `null` to skip the request (e.g. when the URL is only known after
- * another fetch resolves). Cancels stale requests when the URL changes or the
- * component unmounts.
+ * Minimal fetch hook: GET `url` and expose `data` / `error`, both null while
+ * loading. Pass `null` to skip the request (e.g. when the URL is only known
+ * after another fetch resolves). Cancels stale requests when the URL changes or
+ * the component unmounts.
  */
 export function useFetch<T>(url: string | null) {
-  const [data, setData] = useState<T | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<FetchResult<T> | null>(null)
 
   useEffect(() => {
     if (url === null) {
@@ -24,14 +25,15 @@ export function useFetch<T>(url: string | null) {
         }
         return response.json() as Promise<T>
       })
-      .then((result) => {
+      .then((data) => {
         if (!cancelled) {
-          setData(result)
+          setResult({ url, data, error: null })
         }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err))
+          const error = err instanceof Error ? err.message : String(err)
+          setResult({ url, data: null, error })
         }
       })
 
@@ -40,7 +42,9 @@ export function useFetch<T>(url: string | null) {
     }
   }, [url])
 
-  return { data, error }
+  // The previous URL's result stays in state until the new one arrives.
+  const current = result?.url === url ? result : null
+  return { data: current?.data ?? null, error: current?.error ?? null }
 }
 
 /**

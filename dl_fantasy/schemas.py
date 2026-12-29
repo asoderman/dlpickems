@@ -218,6 +218,19 @@ class RecentMatch(BaseModel):
     assists: int
 
 
+class PlayerMatch(RecentMatch):
+    """One match in a player's history, from their side."""
+
+    player_damage: int
+    healing: int
+    net_worth: int
+    # Null when it is unknown which side they played on.
+    team: TeamSummary | None
+    opponent: TeamSummary | None
+    won: bool | None
+    tournament_name: str | None
+
+
 class DraftedPlayer(BaseModel):
     """A player on a user's team, with what they were drafted with."""
 
@@ -326,6 +339,7 @@ class MatchParticipant(BaseModel):
 
     account_id: int
     side: int
+    hero_id: int | None
     hero: str | None
     player_id: int | None
     player_name: str | None
@@ -334,6 +348,8 @@ class MatchParticipant(BaseModel):
     kills: int
     deaths: int
     assists: int
+    player_damage: int
+    healing: int
     net_worth: int
 
 
@@ -348,22 +364,38 @@ class MatchSummary(BaseModel):
     id: int
     valve_match_id: int | None
     date_played: UtcDatetime
+    team1_id: int
+    team2_id: int
     team1_name: str
     team2_name: str
     tournament_id: int | None
+    tournament_name: str | None
+    # Which of team1 and team2 won. Both are null when the result is unknown.
+    winner: Literal[1, 2] | None
+    duration_s: int | None
     # Accounts without a player; above zero, the match's stats are incomplete.
     unmatched_accounts: int = 0
 
     @classmethod
     def from_match(cls, match: MatchModel) -> MatchSummary:
-        """Serialize an ORM Match (with ``team1``/``team2`` loaded) to a summary."""
+        """Serialize an ORM Match to a summary.
+
+        Load it with ``match_history.SUMMARY_OPTIONS`` to avoid a query per field.
+        """
         return cls(
             id=match.id,
             valve_match_id=match.valve_match_id,
             date_played=match.date_played,
+            team1_id=match.team1_id,
+            team2_id=match.team2_id,
             team1_name=match.team1.name,
             team2_name=match.team2.name,
             tournament_id=match.tournament_id,
+            tournament_name=(
+                None if match.tournament is None else match.tournament.name
+            ),
+            winner=match.winner,
+            duration_s=match.duration_s,
             unmatched_accounts=match.unmatched_accounts,
         )
 
@@ -377,6 +409,10 @@ class Match(BaseModel):
     team1_name: str
     team2_name: str
     tournament_id: int | None
+    tournament_name: str | None
+    # As in MatchSummary.
+    winner: Literal[1, 2] | None
+    duration_s: int | None
     player_stats: list[PlayerMatchStats] = Field(default_factory=list)
     participants: list[MatchParticipant] = Field(default_factory=list)
 

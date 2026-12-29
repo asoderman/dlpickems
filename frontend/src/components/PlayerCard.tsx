@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Placeholder } from './Placeholder'
+import { PlayerAvatar } from './PlayerAvatar'
 import type { PlayerSummary } from '../types'
 
 type PlayerCardProps = {
@@ -26,7 +26,7 @@ export function PlayerCard({ player, extra, teamName, onSelect }: PlayerCardProp
   const body = (
     <>
       <span className="player-card__image">
-        <Placeholder text={player.name} />
+        <PlayerAvatar player={player} className="avatar" />
         {teamName !== undefined && (
           <span className="player-card__tooltip">
             <span>{player.name}</span>

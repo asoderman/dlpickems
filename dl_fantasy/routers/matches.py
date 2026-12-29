@@ -15,7 +15,7 @@ from dl_fantasy.models import (
     PlayerMatchStats,
     Tournament,
 )
-from dl_fantasy.services import accounts, deadlock_api, heroes
+from dl_fantasy.services import accounts, deadlock_api, heroes, match_history
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -29,6 +29,8 @@ def _load_match(db: Session, match_id: int) -> Match:
         .options(
             selectinload(Match.team1),
             selectinload(Match.team2),
+            selectinload(Match.tournament),
+            match_history.RESULT_OPTION,
             selectinload(Match.player_match_stats).selectinload(
                 PlayerMatchStats.player
             ),
@@ -62,6 +64,7 @@ def _to_match_response(match: Match) -> schemas.Match:
         schemas.MatchParticipant(
             account_id=row.account_id,
             side=row.side,
+            hero_id=row.hero_id,
             hero=hero_names.get(row.hero_id or 0),
             player_id=row.player_id,
             player_name=None if row.player is None else row.player.name,
@@ -69,6 +72,8 @@ def _to_match_response(match: Match) -> schemas.Match:
             kills=row.kills,
             deaths=row.deaths,
             assists=row.assists,
+            player_damage=row.player_damage,
+            healing=row.healing,
             net_worth=row.net_worth,
         )
         for row in sorted(match.participants, key=lambda r: (r.side, r.id))
@@ -82,6 +87,9 @@ def _to_match_response(match: Match) -> schemas.Match:
         team1_name=match.team1.name,
         team2_name=match.team2.name,
         tournament_id=match.tournament_id,
+        tournament_name=None if match.tournament is None else match.tournament.name,
+        winner=match.winner,
+        duration_s=match.duration_s,
         player_stats=player_stats,
         participants=participants,
     )
@@ -120,11 +128,7 @@ def import_match(payload: schemas.MatchImport, db: DbSession) -> schemas.Match:
 def list_matches(db: DbSession) -> list[schemas.MatchSummary]:
     matches = db.scalars(
         select(Match)
-        .options(
-            selectinload(Match.team1),
-            selectinload(Match.team2),
-            selectinload(Match.participants),
-        )
+        .options(*match_history.SUMMARY_OPTIONS)
         .order_by(Match.date_played.desc(), Match.id.desc())
     )
     return [schemas.MatchSummary.from_match(match) for match in matches]

@@ -177,6 +177,7 @@ def _to_candidate(
         return schemas.MatchParticipant(
             account_id=account_id,
             side=side,
+            hero_id=hero_ids.get(account_id),
             hero=hero_names.get(hero_ids.get(account_id, 0)),
             player_id=None if player is None else player.id,
             player_name=None if player is None else player.name,
@@ -184,6 +185,8 @@ def _to_candidate(
             kills=stats[account_id]["kills"],
             deaths=stats[account_id]["deaths"],
             assists=stats[account_id]["assists"],
+            player_damage=stats[account_id]["player_damage"],
+            healing=stats[account_id]["healing"],
             net_worth=stats[account_id]["net_worth"],
         )
 

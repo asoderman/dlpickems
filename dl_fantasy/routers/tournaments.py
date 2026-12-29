@@ -15,7 +15,7 @@ from dl_fantasy.models import (
     TournamentEvent,
     TournamentTeam,
 )
-from dl_fantasy.services import scoring
+from dl_fantasy.services import match_history, scoring
 from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync import schedule
 from dl_fantasy.services.sync.candidates import team_ids_of
@@ -31,9 +31,7 @@ def _load_tournament(db: Session, tournament_id: int) -> Tournament:
         select(Tournament)
         .where(Tournament.id == tournament_id)
         .options(
-            selectinload(Tournament.matches).selectinload(Match.team1),
-            selectinload(Tournament.matches).selectinload(Match.team2),
-            selectinload(Tournament.matches).selectinload(Match.participants),
+            selectinload(Tournament.matches).options(*match_history.SUMMARY_OPTIONS)
         )
     )
     if tournament is None:

@@ -1,0 +1,52 @@
+import { Link } from 'react-router-dom'
+import { formatDate, formatNumber } from '../format'
+import type { PlayerMatch } from '../types'
+import { HeroIcon } from './HeroIcon'
+import { ResultBadge } from './ResultBadge'
+import { StatsTable, type StatsColumn } from './StatsTable'
+
+const COLUMNS: StatsColumn<PlayerMatch>[] = [
+  {
+    header: 'Date',
+    render: (match) => (
+      <Link to={`/matches/${match.match_id}`} className="stats-table__row-link">
+        {formatDate(match.date_played)}
+      </Link>
+    ),
+  },
+  {
+    header: 'Hero',
+    render: (match) => (
+      <HeroIcon heroId={match.hero_id} name={match.hero} className="hero-icon" />
+    ),
+  },
+  { header: 'Opponent', render: (match) => match.opponent?.name ?? 'Unknown' },
+  { header: 'Result', render: (match) => <ResultBadge won={match.won} /> },
+  {
+    header: 'K / D / A',
+    numeric: true,
+    render: (match) => `${match.kills} / ${match.deaths} / ${match.assists}`,
+  },
+  {
+    header: 'Damage',
+    numeric: true,
+    render: (match) => formatNumber(match.player_damage),
+  },
+  { header: 'Healing', numeric: true, render: (match) => formatNumber(match.healing) },
+  { header: 'Souls', numeric: true, render: (match) => formatNumber(match.net_worth) },
+]
+
+/** A player's matches, each row linking to the match. */
+export function PlayerMatchTable({ matches }: { matches: PlayerMatch[] }) {
+  if (matches.length === 0) {
+    return <p>No matches yet.</p>
+  }
+  return (
+    <StatsTable
+      caption="Matches"
+      columns={COLUMNS}
+      rows={matches}
+      rowKey={(match) => match.match_id}
+    />
+  )
+}

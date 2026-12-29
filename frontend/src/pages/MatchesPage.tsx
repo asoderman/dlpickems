@@ -1,19 +1,38 @@
-import { Link } from 'react-router-dom'
-import { ListPage } from '../components/ListPage'
+import { MatchList } from '../components/MatchList'
+import { SitePage } from '../components/SitePage'
+import { useFetch } from '../hooks/useFetch'
 import type { MatchSummary } from '../types'
 
+/** Groups keep the matches' order, so the latest tournament comes first. */
+function byTournament(matches: MatchSummary[]) {
+  const groups = new Map<number | null, { name: string; matches: MatchSummary[] }>()
+  for (const match of matches) {
+    const group = groups.get(match.tournament_id)
+    if (group === undefined) {
+      groups.set(match.tournament_id, {
+        name: match.tournament_name ?? 'Other matches',
+        matches: [match],
+      })
+    } else {
+      group.matches.push(match)
+    }
+  }
+  return [...groups]
+}
+
 export function MatchesPage() {
+  const { data: matches, error } = useFetch<MatchSummary[]>('/matches')
+
   return (
-    <ListPage<MatchSummary> title="Matches" url="/matches">
-      {(match) => (
-        <Link to={`/matches/${match.id}`}>
-          {match.team1_name} vs {match.team2_name},{' '}
-          {new Date(match.date_played).toLocaleString(undefined, {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          })}
-        </Link>
-      )}
-    </ListPage>
+    <SitePage error={error} loading={matches === null}>
+      <h1>Matches</h1>
+      {matches?.length === 0 && <p>No matches yet.</p>}
+      {byTournament(matches ?? []).map(([id, group]) => (
+        <section key={id}>
+          <h2>{group.name}</h2>
+          <MatchList matches={group.matches} />
+        </section>
+      ))}
+    </SitePage>
   )
 }

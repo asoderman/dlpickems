@@ -1,30 +1,55 @@
 import { useParams } from 'react-router-dom'
-import { TeamDisplay } from '../components/TeamDisplay'
+import { MatchList } from '../components/MatchList'
+import { PlayerCard } from '../components/PlayerCard'
+import { SitePage } from '../components/SitePage'
 import { useFetch } from '../hooks/useFetch'
-import type { Team } from '../types'
+import { formatRecord, wonBy } from '../record'
+import type { MatchSummary, Team, TeamDetails } from '../types'
 
 export function TeamPage() {
   const { id } = useParams()
   const { data: team, error } = useFetch<Team>(`/teams/${id}`)
+  const details = useFetch<TeamDetails>(`/teams/${id}/details`)
+  const matchesFetch = useFetch<MatchSummary[]>(`/teams/${id}/matches`)
+  const matches = matchesFetch.data
 
-  if (error !== null) {
+  if (team === null || details.data === null || matches === null) {
     return (
-      <main>
-        <p className="error">{error}</p>
-      </main>
-    )
-  }
-  if (team === null) {
-    return (
-      <main>
-        <p>Loading…</p>
-      </main>
+      <SitePage error={error ?? details.error ?? matchesFetch.error} loading>
+        {null}
+      </SitePage>
     )
   }
 
+  const record = formatRecord(matches.map((match) => wonBy(match, team.id)))
   return (
-    <main>
-      <TeamDisplay id={team.id} name={team.name} players={team.players} kind="team" />
-    </main>
+    <SitePage>
+      <h1>{team.name}</h1>
+      <p className="site-page__subtitle">
+        {[details.data.region, `Win – Loss: ${record}`].filter(Boolean).join(' · ')}
+      </p>
+      <section>
+        <h2>Roster</h2>
+        {team.players.length === 0 ? (
+          <p>No players.</p>
+        ) : (
+          <ul className="team-display__players">
+            {team.players.map((player) => (
+              <li key={player.id}>
+                <PlayerCard player={player} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section>
+        <h2>Matches</h2>
+        {matches.length === 0 ? (
+          <p>No matches yet.</p>
+        ) : (
+          <MatchList matches={matches} teamId={team.id} />
+        )}
+      </section>
+    </SitePage>
   )
 }
