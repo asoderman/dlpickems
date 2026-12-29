@@ -15,6 +15,7 @@ from dl_fantasy.models import (
     PlayerMatchStats,
     Tournament,
 )
+from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.services import accounts, deadlock_api, heroes, match_history
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -95,7 +96,7 @@ def _to_match_response(match: Match) -> schemas.Match:
     )
 
 
-@router.post("/import", response_model=schemas.Match)
+@router.post("/import", response_model=schemas.Match, dependencies=[AdminOnly])
 def import_match(payload: schemas.MatchImport, db: DbSession) -> schemas.Match:
     """Import a match by its Valve id, caching the response as seed data.
 
@@ -139,7 +140,11 @@ def get_match(match_id: int, db: DbSession) -> schemas.Match:
     return _to_match_response(_load_match(db, match_id))
 
 
-@router.put("/{match_id}/participants/{account_id}", response_model=schemas.Match)
+@router.put(
+    "/{match_id}/participants/{account_id}",
+    response_model=schemas.Match,
+    dependencies=[AdminOnly],
+)
 def assign_participant(
     match_id: int,
     account_id: int,
@@ -171,7 +176,9 @@ def assign_participant(
     return _to_match_response(_load_match(db, match_id))
 
 
-@router.put("/{match_id}/tournament", response_model=schemas.Match)
+@router.put(
+    "/{match_id}/tournament", response_model=schemas.Match, dependencies=[AdminOnly]
+)
 def set_match_tournament(
     match_id: int, payload: schemas.MatchTournament, db: DbSession
 ) -> schemas.Match:
@@ -189,7 +196,9 @@ def set_match_tournament(
     return _to_match_response(_load_match(db, match_id))
 
 
-@router.delete("/{match_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{match_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
+)
 def delete_match(match_id: int, db: DbSession) -> None:
     """Delete an imported match and its stats. It can be imported again."""
     match = db.get(Match, match_id)

@@ -24,11 +24,12 @@ from dl_fantasy.models import (
     TournamentEvent,
     TournamentTeam,
 )
+from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.services import accounts, deadlock_api, heroes, rosters
 from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync import candidates, runner, schedule, suggestions
 
-router = APIRouter(prefix="/review", tags=["review"])
+router = APIRouter(prefix="/review", tags=["review"], dependencies=[AdminOnly])
 
 DbSession = Annotated[Session, Depends(get_db)]
 

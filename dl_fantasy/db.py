@@ -49,13 +49,23 @@ def create_tables() -> None:
 
 
 def add_missing_columns(bind: Engine) -> None:
-    """Add columns newer than the database; ``create_all`` only adds tables."""
-    columns = {c["name"] for c in inspect(bind).get_columns("user_team_players")}
-    if "price" not in columns:
+    """Bring older tables up to date; ``create_all`` only adds whole tables."""
+    inspector = inspect(bind)
+    changes: list[str] = []
+    if inspector.has_table("user_team_players"):
+        columns = {c["name"] for c in inspector.get_columns("user_team_players")}
+        if "price" not in columns:
+            changes.append("ALTER TABLE user_team_players ADD COLUMN price INTEGER")
+    if inspector.has_table("users"):
+        columns = {c["name"] for c in inspector.get_columns("users")}
+        if "steam_id" not in columns:
+            changes.append("ALTER TABLE users RENAME COLUMN username TO steam_id")
+        if "display_name" not in columns:
+            changes.append("ALTER TABLE users ADD COLUMN display_name VARCHAR(64)")
+    if changes:
         with bind.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE user_team_players ADD COLUMN price INTEGER")
-            )
+            for change in changes:
+                connection.execute(text(change))
 
 
 def get_db() -> Generator[Session]:

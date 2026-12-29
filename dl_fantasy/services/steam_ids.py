@@ -27,7 +27,13 @@ _ID_RE = re.compile(r"/id/([^/?#]+)")
 
 
 class SteamUrlError(ValueError):
-    """A Steam profile URL could not be turned into an account id."""
+    """A Steam id or profile URL could not be turned into an account."""
+
+
+def check_steam_id(id64: int) -> int:
+    """Return ``id64`` if it is a personal account's 64-bit Steam id."""
+    _ = _account_id_from_id64(id64)
+    return id64
 
 
 def _account_id_from_id64(id64: int) -> int:
@@ -87,3 +93,32 @@ def resolve_steam_profile_url(url: str) -> int:
         raise SteamUrlError("Unrecognized Steam profile URL")
     id64 = _resolve_vanity_to_id64(match.group(1))
     return _account_id_from_id64(id64)
+
+
+def parse_steam_id(text: str) -> int:
+    """Return the 64-bit Steam id for a full Steam id or a profile URL.
+
+    Short account ids are refused: a Steam id that was cut off would look like
+    one, and belong to someone else.
+    """
+    text = text.strip()
+    if re.fullmatch(r"[0-9]{17}", text):
+        return check_steam_id(int(text))
+    if re.fullmatch(r"[0-9]+", text):
+        raise SteamUrlError("Enter the full 17-digit Steam ID, or a profile URL")
+    return resolve_steam_profile_url(text) + STEAM_ID_OFFSET
+
+
+def fetch_display_name(id64: int) -> str | None:
+    """The account's current Steam name, or None if Steam doesn't tell."""
+    url = f"https://steamcommunity.com/profiles/{id64}/?xml=1"
+    try:
+        with httpx2.Client(
+            timeout=5.0, headers={"User-Agent": "dl-fantasy/0.1"}
+        ) as client:
+            response = client.get(url)
+            response.raise_for_status()
+            root = ET.fromstring(response.text)
+    except httpx2.HTTPError, ET.ParseError:
+        return None
+    return (root.findtext("steamID") or "").strip() or None

@@ -4,11 +4,14 @@ import { BrowserRouter } from 'react-router-dom'
 import './styles/deadlock.css'
 import './index.css'
 import App from './App.tsx'
+import { SessionProvider } from './components/SessionProvider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <SessionProvider>
+        <App />
+      </SessionProvider>
     </BrowserRouter>
   </StrictMode>,
 )

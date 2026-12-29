@@ -117,6 +117,35 @@
   border-left-color: var(--dl-off-white);
 }
 
+.site-menu__account {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 1rem;
+}
+
+.site-menu__user {
+  padding: 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.site-menu__sign-out {
+  align-self: flex-start;
+  margin-left: 0.75rem;
+  padding: 0.35rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px solid rgb(255 239 215 / 0.25);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.site-menu__sign-out:hover {
+  border-color: rgb(255 239 215 / 0.6);
+}
+
 .site-menu__backdrop {
   position: fixed;
   inset: 0;

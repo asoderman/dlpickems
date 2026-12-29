@@ -166,6 +166,22 @@ export type Team = {
   players: PlayerSummary[]
 }
 
+export type SignedInUser = {
+  id: number
+  /** Their Steam name; null if Steam did not give one. */
+  display_name: string | null
+  is_admin: boolean
+}
+
+/** An account as admins see it. */
+export type UserSummary = {
+  id: number
+  steam_id: string
+  /** Null until Steam has given their name. */
+  display_name: string | null
+  role: 'admin' | 'standard'
+}
+
 export type UserTeam = {
   id: number
   name: string

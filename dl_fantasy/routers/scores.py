@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Item, Match, ScoringScheme, UserScore, UserTeam
+from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.services import scoring, seed
 
 router = APIRouter(prefix="/scores", tags=["scores"])
@@ -74,7 +75,11 @@ def _serialize_scores(
     ]
 
 
-@router.post("/tournament/{tournament_id}", response_model=list[schemas.UserScoreOut])
+@router.post(
+    "/tournament/{tournament_id}",
+    response_model=list[schemas.UserScoreOut],
+    dependencies=[AdminOnly],
+)
 def score_tournament(
     payload: schemas.TournamentScoreRequest, tournament_id: int, db: DbSession
 ) -> list[schemas.UserScoreOut]:
@@ -97,7 +102,7 @@ def list_tournament_scores(
     return [_to_score_out(row, row.user_team.name) for row in rows]
 
 
-@router.post("/test", response_model=schemas.TestScoreResult)
+@router.post("/test", response_model=schemas.TestScoreResult, dependencies=[AdminOnly])
 def test_score(
     payload: schemas.TestScoreRequest, db: DbSession
 ) -> schemas.TestScoreResult:

@@ -22,7 +22,11 @@ class User(Base):
     __tablename__: str = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    username: Mapped[str] = mapped_column(String(32), unique=True)
+    # The 64-bit id, as text: it is an identifier, and too big for JavaScript.
+    steam_id: Mapped[str] = mapped_column(String(32), unique=True)
+    # Their Steam name when they last signed in. Not unique; unknown at first for
+    # admins added before they sign in.
+    display_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     role: Mapped[UserRole] = mapped_column(
         Enum(UserRole, values_callable=enum_values),
         default=UserRole.STANDARD,
@@ -34,4 +38,4 @@ class User(Base):
 
     @override
     def __repr__(self) -> str:
-        return f"User(id={self.id!r}, username={self.username!r}, role={self.role!r})"
+        return f"User(id={self.id!r}, steam_id={self.steam_id!r}, role={self.role!r})"

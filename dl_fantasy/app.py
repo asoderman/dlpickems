@@ -6,6 +6,8 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from dl_fantasy.db import SessionLocal, create_tables
 from dl_fantasy.routers import (
+    admins,
+    auth,
     draft,
     items,
     matches,
@@ -41,6 +43,8 @@ async def lifespan(_: FastAPI):
 app = FastAPI(lifespan=lifespan)
 # Kept apart from the page URLs: /players/1 is a page, /api/players/1 its data.
 api = APIRouter(prefix="/api")
+api.include_router(auth.router)
+api.include_router(admins.router)
 api.include_router(draft.router)
 api.include_router(teams.router)
 api.include_router(players.router)

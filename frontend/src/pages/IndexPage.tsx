@@ -3,9 +3,12 @@ import { apiFetch } from '../api'
 import { DraftedPlayers } from '../components/DraftedPlayers'
 import { DraftPicker } from '../components/DraftPicker'
 import { HeroTags } from '../components/HeroTags'
+import { SignInPrompt } from '../components/SignIn'
+import { SitePage } from '../components/SitePage'
 import { TeamDisplay } from '../components/TeamDisplay'
 import { MAX_TEAM_SIZE } from '../constants'
 import { useFetch } from '../hooks/useFetch'
+import { useSession } from '../hooks/useSession'
 import type {
   DraftAccept,
   DraftedPlayer,
@@ -16,6 +19,19 @@ import type {
 } from '../types'
 
 export function IndexPage() {
+  const { user, loading, error } = useSession()
+  if (user === null) {
+    return (
+      <SitePage error={error} loading={loading}>
+        <h1>DLNS Pick&apos;Ems</h1>
+        <SignInPrompt>Sign in to draft your own team.</SignInPrompt>
+      </SitePage>
+    )
+  }
+  return <DraftPage isAdmin={user.is_admin} />
+}
+
+function DraftPage({ isAdmin }: { isAdmin: boolean }) {
   const [offer, setOffer] = useState<DraftOffer | null>(null)
   const [offerError, setOfferError] = useState<string | null>(null)
   const [myTeam, setMyTeam] = useState<UserTeam | null>(null)
@@ -183,15 +199,21 @@ export function IndexPage() {
         players={myTeam.players}
         kind="userteam"
         linkTitle={false}
-        playerExtra={(player) => (
-          <button
-            type="button"
-            className="team-display__remove"
-            onClick={() => void removePlayer(player.id)}
-          >
-            Remove (DEMO ONLY)
-          </button>
-        )}
+        // TODO: admins only for now, as a development tool. Replace this once
+        // users have a proper way to remove players from their own teams.
+        playerExtra={
+          isAdmin
+            ? (player) => (
+                <button
+                  type="button"
+                  className="team-display__remove"
+                  onClick={() => void removePlayer(player.id)}
+                >
+                  Remove (DEMO ONLY)
+                </button>
+              )
+            : undefined
+        }
       />
     </main>
   )

@@ -1,21 +1,18 @@
 import json
-from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from sqlalchemy import create_engine, event, func, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from dl_fantasy import schemas
-from dl_fantasy.app import app
-from dl_fantasy.db import add_missing_columns, enable_sqlite_foreign_keys, get_db
+from dl_fantasy.db import add_missing_columns, enable_sqlite_foreign_keys
 from dl_fantasy.models import (
-    Base,
     Item,
     ItemEffect,
     Match,
@@ -33,7 +30,7 @@ from dl_fantasy.models import (
     UserTeam,
     UserTeamPlayer,
 )
-from dl_fantasy.services import avatars, deadlock_api, scoring, seed, steam_ids
+from dl_fantasy.services import deadlock_api, scoring, seed, steam_ids
 from dl_fantasy.services.draft_service import (
     Offer,
     OfferPlayer,
@@ -42,44 +39,9 @@ from dl_fantasy.services.draft_service import (
     offer_store,
 )
 
-engine = create_engine(
-    "sqlite://",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-event.listen(engine, "connect", enable_sqlite_foreign_keys)
-TestingSessionLocal = sessionmaker(bind=engine, autoflush=False)
 
-
-@pytest.fixture()
-def client() -> Generator[TestClient]:
-    Base.metadata.create_all(bind=engine)
-
-    def override_get_db() -> Generator[Session]:
-        db = TestingSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override_get_db
-    yield TestClient(app)
-    app.dependency_overrides.clear()
-    Base.metadata.drop_all(bind=engine)
-    offer_store.clear()
-    avatars.clear()
-
-
-@pytest.fixture()
-def db() -> Generator[Session]:
-    Base.metadata.create_all(bind=engine)
-    with TestingSessionLocal() as session:
-        yield session
-    Base.metadata.drop_all(bind=engine)
-
-
-def test_create_team(client: TestClient):
-    response = client.post("/api/teams", json={"name": "Buff Enjoyers"})
+def test_create_team(admin_client: TestClient):
+    response = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"})
 
     assert response.status_code == 201
     team = schemas.Team.model_validate(response.json())
@@ -88,69 +50,55 @@ def test_create_team(client: TestClient):
     assert team.players == []
 
 
-def test_list_teams(client: TestClient):
-    _ = client.post("/api/teams", json={"name": "Buff Enjoyers"})
-    _ = client.post("/api/teams", json={"name": "Melee Creeps"})
+def test_list_teams(admin_client: TestClient):
+    _ = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"})
+    _ = admin_client.post("/api/teams", json={"name": "Melee Creeps"})
 
-    response = client.get("/api/teams")
+    response = admin_client.get("/api/teams")
 
     assert response.status_code == 200
     teams = TypeAdapter(list[schemas.TeamSummary]).validate_python(response.json())
     assert [team.name for team in teams] == ["Buff Enjoyers", "Melee Creeps"]
 
 
-def test_list_teams_has_no_players(client: TestClient):
-    _ = client.post("/api/teams", json={"name": "Buff Enjoyers"})
+def test_list_teams_has_no_players(admin_client: TestClient):
+    _ = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"})
 
-    response = client.get("/api/teams")
+    response = admin_client.get("/api/teams")
 
     assert response.status_code == 200
     assert response.json()[0] == {"id": 1, "name": "Buff Enjoyers"}
 
 
-def test_list_team_details(client: TestClient):
-    _ = client.post("/api/teams", json={"name": "Buff Enjoyers"})
-    _ = client.post("/api/teams", json={"name": "Melee Creeps"})
-    _ = client.patch("/api/teams/2/details", json={"region": "EU"})
+def test_list_team_details(admin_client: TestClient):
+    _ = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"})
+    _ = admin_client.post("/api/teams", json={"name": "Melee Creeps"})
+    _ = admin_client.patch("/api/teams/2/details", json={"region": "EU"})
 
-    response = client.get("/api/teams/details")
+    response = admin_client.get("/api/teams/details")
 
     assert response.status_code == 200
     assert response.json() == [{"team_id": 2, "region": "EU", "deadfrag_url": None}]
 
 
-def test_list_users_has_no_user_teams(client: TestClient):
-    _ = client.post("/api/users", json={"username": "Yoshi"})
+def test_list_user_teams_has_no_players(admin_client: TestClient):
+    _ = admin_client.post("/api/user-teams", json={"name": "30 minute egg"})
 
-    response = client.get("/api/users")
-
-    assert response.status_code == 200
-    assert response.json()[0] == {"id": 1, "username": "Yoshi", "role": "standard"}
-
-
-def test_list_user_teams_has_no_players(client: TestClient):
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
-    _ = client.post(
-        "/api/user-teams", json={"name": "30 minute egg", "user_id": user.id}
-    )
-
-    response = client.get("/api/user-teams")
+    response = admin_client.get("/api/user-teams")
 
     assert response.status_code == 200
     user_team = schemas.UserTeamSummary.model_validate(response.json()[0])
-    assert user_team == schemas.UserTeamSummary(
-        id=1, name="30 minute egg", user_id=user.id
-    )
+    assert user_team == schemas.UserTeamSummary(id=1, name="30 minute egg", user_id=1)
 
 
-def test_create_player(client: TestClient):
+def test_create_player(admin_client: TestClient):
     team = schemas.Team.model_validate(
-        client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
+        admin_client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
     )
 
-    response = client.post("/api/players", json={"name": "Zergyy", "team_id": team.id})
+    response = admin_client.post(
+        "/api/players", json={"name": "Zergyy", "team_id": team.id}
+    )
 
     assert response.status_code == 201
     player = schemas.Player.model_validate(response.json())
@@ -158,14 +106,16 @@ def test_create_player(client: TestClient):
     assert player.team_id == team.id
 
 
-def test_create_player_missing_team(client: TestClient):
-    response = client.post("/api/players", json={"name": "Zergyy", "team_id": 999})
+def test_create_player_missing_team(admin_client: TestClient):
+    response = admin_client.post(
+        "/api/players", json={"name": "Zergyy", "team_id": 999}
+    )
 
     assert response.status_code == 404
 
 
-def test_create_player_without_team(client: TestClient):
-    response = client.post("/api/players", json={"name": "Zergyy"})
+def test_create_player_without_team(admin_client: TestClient):
+    response = admin_client.post("/api/players", json={"name": "Zergyy"})
 
     assert response.status_code == 201
     player = schemas.Player.model_validate(response.json())
@@ -173,23 +123,23 @@ def test_create_player_without_team(client: TestClient):
     assert player.team_id is None
 
 
-def test_duplicate_team_name_conflict(client: TestClient):
-    first = client.post("/api/teams", json={"name": "Buff Enjoyers"})
+def test_duplicate_team_name_conflict(admin_client: TestClient):
+    first = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"})
     assert first.status_code == 201
 
-    duplicate = client.post("/api/teams", json={"name": "Buff Enjoyers"})
+    duplicate = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"})
 
     assert duplicate.status_code == 409
 
 
-def test_get_team_includes_players(client: TestClient):
+def test_get_team_includes_players(admin_client: TestClient):
     team = schemas.Team.model_validate(
-        client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
+        admin_client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
     )
-    _ = client.post("/api/players", json={"name": "Zergyy", "team_id": team.id})
-    _ = client.post("/api/players", json={"name": "Birdring", "team_id": team.id})
+    _ = admin_client.post("/api/players", json={"name": "Zergyy", "team_id": team.id})
+    _ = admin_client.post("/api/players", json={"name": "Birdring", "team_id": team.id})
 
-    response = client.get(f"/api/teams/{team.id}")
+    response = admin_client.get(f"/api/teams/{team.id}")
 
     assert response.status_code == 200
     body = schemas.Team.model_validate(response.json())
@@ -363,7 +313,7 @@ def test_player_match_stats_unique_per_player_match(db: Session):
 
 
 def test_user_default_role(db: Session):
-    user = User(username="Yoshi")
+    user = User(steam_id="Yoshi")
     db.add(user)
     db.commit()
 
@@ -371,7 +321,7 @@ def test_user_default_role(db: Session):
 
 
 def test_user_admin_role(db: Session):
-    user = User(username="Yoshi", role=UserRole.ADMIN)
+    user = User(steam_id="Yoshi", role=UserRole.ADMIN)
     db.add(user)
     db.commit()
 
@@ -379,7 +329,7 @@ def test_user_admin_role(db: Session):
 
 
 def test_user_team_players_relationship(db: Session):
-    user = User(username="Yoshi")
+    user = User(steam_id="Yoshi")
     player_a = Player(name="Zergyy")
     player_b = Player(name="Birdring")
     user_team = UserTeam(name="30 minute egg", user=user)
@@ -399,77 +349,33 @@ def test_user_team_players_relationship(db: Session):
     assert player is not None
     assert {team.name for team in player.user_teams} == {"30 minute egg"}
 
-    user = db.scalar(select(User).where(User.username == "Yoshi"))
+    user = db.scalar(select(User).where(User.steam_id == "Yoshi"))
     assert user is not None
     assert [team.name for team in user.user_teams] == ["30 minute egg"]
 
 
-def test_create_user_default_role(client: TestClient):
-    response = client.post("/api/users", json={"username": "Yoshi"})
+def test_create_user_team(admin_client: TestClient):
 
-    assert response.status_code == 201
-    user = schemas.User.model_validate(response.json())
-    assert user.username == "Yoshi"
-    assert user.role == UserRole.STANDARD
-    assert user.user_teams == []
-
-
-def test_create_user_with_role(client: TestClient):
-    response = client.post("/api/users", json={"username": "Yoshi", "role": "admin"})
-
-    assert response.status_code == 201
-    user = schemas.User.model_validate(response.json())
-    assert user.username == "Yoshi"
-    assert user.role == UserRole.ADMIN
-
-
-def test_duplicate_username_conflict(client: TestClient):
-    first = client.post("/api/users", json={"username": "Yoshi"})
-    assert first.status_code == 201
-
-    duplicate = client.post("/api/users", json={"username": "Yoshi"})
-
-    assert duplicate.status_code == 409
-
-
-def test_create_user_team(client: TestClient):
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
-
-    response = client.post(
-        "/api/user-teams", json={"name": "30 minute egg", "user_id": user.id}
-    )
+    response = admin_client.post("/api/user-teams", json={"name": "30 minute egg"})
 
     assert response.status_code == 201
     user_team = schemas.UserTeam.model_validate(response.json())
     assert user_team.name == "30 minute egg"
-    assert user_team.user_id == user.id
+    assert user_team.user_id == admin_client.get("/api/auth/me").json()["id"]
     assert user_team.players == []
 
 
-def test_create_user_team_missing_user(client: TestClient):
-    response = client.post(
-        "/api/user-teams", json={"name": "30 minute egg", "user_id": 999}
-    )
-
-    assert response.status_code == 404
-
-
-def test_add_player_to_user_team(client: TestClient):
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
+def test_add_player_to_user_team(admin_client: TestClient):
     user_team = schemas.UserTeam.model_validate(
-        client.post(
-            "/api/user-teams", json={"name": "Magic Carpet Abrams", "user_id": user.id}
+        admin_client.post(
+            "/api/user-teams", json={"name": "Magic Carpet Abrams"}
         ).json()
     )
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
 
-    response = client.post(
+    response = admin_client.post(
         f"/api/user-teams/{user_team.id}/players", json={"player_id": player.id}
     )
 
@@ -478,79 +384,60 @@ def test_add_player_to_user_team(client: TestClient):
     assert {p.name for p in user_team.players} == {"Zergyy"}
 
 
-def test_add_player_to_user_team_missing_player(client: TestClient):
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
+def test_add_player_to_user_team_missing_player(admin_client: TestClient):
     user_team = schemas.UserTeam.model_validate(
-        client.post(
-            "/api/user-teams", json={"name": "Magic Carpet Abrams", "user_id": user.id}
+        admin_client.post(
+            "/api/user-teams", json={"name": "Magic Carpet Abrams"}
         ).json()
     )
 
-    response = client.post(
+    response = admin_client.post(
         f"/api/user-teams/{user_team.id}/players", json={"player_id": 999}
     )
 
     assert response.status_code == 404
 
 
-def test_get_user_team_includes_players(client: TestClient):
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
+def test_get_user_team_includes_players(admin_client: TestClient):
     user_team = schemas.UserTeam.model_validate(
-        client.post(
-            "/api/user-teams", json={"name": "30 minute egg", "user_id": user.id}
-        ).json()
+        admin_client.post("/api/user-teams", json={"name": "30 minute egg"}).json()
     )
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
-    _ = client.post(
+    _ = admin_client.post(
         f"/api/user-teams/{user_team.id}/players", json={"player_id": player.id}
     )
 
-    response = client.get(f"/api/user-teams/{user_team.id}")
+    response = admin_client.get(f"/api/user-teams/{user_team.id}")
 
     assert response.status_code == 200
     user_team = schemas.UserTeam.model_validate(response.json())
     assert {p.name for p in user_team.players} == {"Zergyy"}
 
 
-def test_get_user_includes_user_teams(client: TestClient):
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
-    _ = client.post(
-        "/api/user-teams", json={"name": "Gaben's Yacht", "user_id": user.id}
-    )
+def test_get_user_includes_user_teams(admin_client: TestClient):
+    _ = admin_client.post("/api/user-teams", json={"name": "Gaben's Yacht"})
 
-    response = client.get(f"/api/users/{user.id}")
+    user_id = admin_client.get("/api/auth/me").json()["id"]
+    response = admin_client.get(f"/api/users/{user_id}")
 
     assert response.status_code == 200
     user = schemas.User.model_validate(response.json())
     assert [team.name for team in user.user_teams] == ["Gaben's Yacht"]
 
 
-def test_duplicate_user_team_name_conflict(client: TestClient):
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
-    first = client.post(
-        "/api/user-teams", json={"name": "30 minute egg", "user_id": user.id}
-    )
+def test_duplicate_user_team_name_conflict(admin_client: TestClient):
+    first = admin_client.post("/api/user-teams", json={"name": "30 minute egg"})
     assert first.status_code == 201
 
-    duplicate = client.post(
-        "/api/user-teams", json={"name": "30 minute egg", "user_id": user.id}
-    )
+    duplicate = admin_client.post("/api/user-teams", json={"name": "30 minute egg"})
 
     assert duplicate.status_code == 409
 
 
 def test_user_team_name_unique_per_user(db: Session):
-    user = User(username="Yoshi")
+    user = User(steam_id="Yoshi")
     db.add_all(
         [
             user,
@@ -576,7 +463,7 @@ def test_match_cannot_have_same_team_twice(db: Session):
 
 
 def test_delete_user_cascades_user_teams(db: Session):
-    user = User(username="Yoshi")
+    user = User(steam_id="Yoshi")
     db.add_all([user, UserTeam(name="30 minute egg", user=user)])
     db.commit()
 
@@ -620,7 +507,7 @@ def test_delete_team_with_match_blocked(db: Session):
 
 
 def test_delete_player_cascades_stats_and_rosters(db: Session):
-    user = User(username="Yoshi")
+    user = User(steam_id="Yoshi")
     user_team = UserTeam(name="30 minute egg", user=user)
     player = Player(name="Zergyy")
     match = Match(
@@ -645,7 +532,7 @@ def test_delete_player_cascades_stats_and_rosters(db: Session):
 
 
 def test_delete_user_team_removes_roster_links(db: Session):
-    user = User(username="Yoshi")
+    user = User(steam_id="Yoshi")
     user_team = UserTeam(name="30 minute egg", user=user)
     player = Player(name="Zergyy")
     db.add_all([user, user_team, player])
@@ -669,11 +556,11 @@ def test_fk_pragma_listener_ignores_non_sqlite_connections():
     enable_sqlite_foreign_keys(FakeConnection(), None)
 
 
-def test_draft_offer_returns_three_priced_players(client: TestClient):
+def test_draft_offer_returns_three_priced_players(admin_client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
 
-    response = client.get("/api/draft/offer")
+    response = admin_client.get("/api/draft/offer")
 
     assert response.status_code == 200
     offer = schemas.DraftOffer.model_validate(response.json())
@@ -686,7 +573,7 @@ def test_draft_offer_returns_three_priced_players(client: TestClient):
         assert player.price in [800, 1600, 3200, 6400]
 
 
-def test_draft_offer_shows_three_latest_matches(client: TestClient, db: Session):
+def test_draft_offer_shows_three_latest_matches(admin_client: TestClient, db: Session):
     player = Player(name="Zergyy")
     teams = [Team(name="Buff Enjoyers"), Team(name="Melee Creeps")]
     db.add_all([player, *teams])
@@ -715,7 +602,7 @@ def test_draft_offer_shows_three_latest_matches(client: TestClient, db: Session)
             )
     db.commit()
 
-    offer = client.get("/api/draft/offer").json()
+    offer = admin_client.get("/api/draft/offer").json()
 
     matches = offer["players"][0]["recent_matches"]
     assert [m["hero_id"] for m in matches] == [None, 1, 3]
@@ -729,25 +616,31 @@ def test_draft_offer_shows_three_latest_matches(client: TestClient, db: Session)
     ]
 
 
-def test_draft_offer_is_stable_until_accepted(client: TestClient):
+def test_draft_offer_is_stable_until_accepted(admin_client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
 
-    first = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
-    second = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    first = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
+    second = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
 
     assert first.id == second.id
     assert [p.id for p in first.players] == [p.id for p in second.players]
 
 
-def test_accept_draft_offer_adds_player_and_returns_new_offer(client: TestClient):
+def test_accept_draft_offer_adds_player_and_returns_new_offer(admin_client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
 
-    offer = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    offer = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
     picked = offer.players[0]
 
-    response = client.post(
+    response = admin_client.post(
         "/api/draft/accept",
         json={"offer_id": offer.id, "player_id": picked.id},
     )
@@ -758,25 +651,27 @@ def test_accept_draft_offer_adds_player_and_returns_new_offer(client: TestClient
     assert len(next_offer.players) == 3
 
     team_summary = schemas.UserTeamSummary.model_validate(
-        client.get("/api/user-teams").json()[0]
+        admin_client.get("/api/user-teams").json()[0]
     )
     default_team = schemas.UserTeam.model_validate(
-        client.get(f"/api/user-teams/{team_summary.id}").json()
+        admin_client.get(f"/api/user-teams/{team_summary.id}").json()
     )
     assert [p.id for p in default_team.players] == [picked.id]
 
 
-def test_draft_offer_excludes_drafted_players(client: TestClient):
+def test_draft_offer_excludes_drafted_players(admin_client: TestClient):
     # Four players: after each pick, only the undrafted ones may be offered.
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi"]:
-        _ = client.post("/api/players", json={"name": name})
-    all_ids = {p["id"] for p in client.get("/api/players").json()}
+        _ = admin_client.post("/api/players", json={"name": name})
+    all_ids = {p["id"] for p in admin_client.get("/api/players").json()}
 
-    offer = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    offer = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
     drafted: set[int] = set()
     for expected_size in (3, 2, 1):
         picked = offer.players[0].id
-        response = client.post(
+        response = admin_client.post(
             "/api/draft/accept", json={"offer_id": offer.id, "player_id": picked}
         )
         assert response.status_code == 200
@@ -787,18 +682,20 @@ def test_draft_offer_excludes_drafted_players(client: TestClient):
         assert len(offered) == expected_size
 
 
-def test_accept_draft_offer_rejects_non_offered_player(client: TestClient):
+def test_accept_draft_offer_rejects_non_offered_player(admin_client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
     all_players = TypeAdapter(list[schemas.Player]).validate_python(
-        client.get("/api/players").json()
+        admin_client.get("/api/players").json()
     )
 
-    offer = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    offer = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
     offered_ids = {p.id for p in offer.players}
     outside = next(p.id for p in all_players if p.id not in offered_ids)
 
-    response = client.post(
+    response = admin_client.post(
         "/api/draft/accept",
         json={"offer_id": offer.id, "player_id": outside},
     )
@@ -807,55 +704,63 @@ def test_accept_draft_offer_rejects_non_offered_player(client: TestClient):
     assert response.json()["detail"] == "Player is not part of this offer"
 
 
-def test_accept_draft_offer_rejects_stale_offer(client: TestClient):
+def test_accept_draft_offer_rejects_stale_offer(admin_client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
 
-    offer = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    offer = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
     picked = offer.players[0]
-    _ = client.post(
+    _ = admin_client.post(
         "/api/draft/accept", json={"offer_id": offer.id, "player_id": picked.id}
     )
 
     # The old offer has been consumed; accepting it again must fail.
-    response = client.post(
+    response = admin_client.post(
         "/api/draft/accept", json={"offer_id": offer.id, "player_id": picked.id}
     )
 
     assert response.status_code == 400
 
 
-def test_remove_player_from_user_team(client: TestClient):
+def test_remove_player_from_user_team(admin_client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
 
-    offer = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    offer = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
     picked = offer.players[0]
-    _ = client.post(
+    _ = admin_client.post(
         "/api/draft/accept", json={"offer_id": offer.id, "player_id": picked.id}
     )
 
     team_summary = schemas.UserTeamSummary.model_validate(
-        client.get("/api/user-teams").json()[0]
+        admin_client.get("/api/user-teams").json()[0]
     )
-    response = client.delete(f"/api/user-teams/{team_summary.id}/players/{picked.id}")
+    response = admin_client.delete(
+        f"/api/user-teams/{team_summary.id}/players/{picked.id}"
+    )
 
     assert response.status_code == 200
     team = schemas.UserTeam.model_validate(response.json())
     assert team.players == []
 
 
-def test_get_draft_team_endpoint(client: TestClient):
+def test_get_draft_team_endpoint(admin_client: TestClient):
     for name in ["Zergyy", "Birdring", "Lomein", "Yoshi", "AUSKR", "Buff", "Alpha"]:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
 
-    offer = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    offer = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
     picked = offer.players[0]
-    _ = client.post(
+    _ = admin_client.post(
         "/api/draft/accept", json={"offer_id": offer.id, "player_id": picked.id}
     )
 
-    response = client.get("/api/draft/team")
+    response = admin_client.get("/api/draft/team")
 
     assert response.status_code == 200
     team = schemas.UserTeam.model_validate(response.json())
@@ -863,23 +768,25 @@ def test_get_draft_team_endpoint(client: TestClient):
     assert [p.id for p in team.players] == [picked.id]
 
 
-def test_draft_team_keeps_price_items_and_draft_order(client: TestClient, db: Session):
+def test_draft_team_keeps_price_items_and_draft_order(
+    admin_client: TestClient, db: Session
+):
     db.add_all([Item(name="Glass Cannon"), *(Player(name=f"P{i}") for i in range(5))])
     db.commit()
 
     drafted = []
     for _ in range(3):
-        offer = client.get("/api/draft/offer").json()
+        offer = admin_client.get("/api/draft/offer").json()
         # The newest player first, so draft order differs from id order.
         picked = max(offer["players"], key=lambda p: p["id"])
-        client.post(
+        admin_client.post(
             "/api/draft/accept",
             json={"offer_id": offer["id"], "player_id": picked["id"]},
         )
         del picked["recent_matches"]
         drafted.append(picked)
 
-    assert client.get("/api/draft/team").json()["players"] == drafted
+    assert admin_client.get("/api/draft/team").json()["players"] == drafted
 
 
 def test_price_column_is_added_to_an_older_database():
@@ -939,7 +846,7 @@ def test_malformed_steam_profiles_are_skipped(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_avatar_follows_a_changed_account(
-    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+    admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(
         deadlock_api,
@@ -948,9 +855,9 @@ def test_avatar_follows_a_changed_account(
     )
     db.add(Player(name="Zergyy", account_id=100))
     db.commit()
-    first = client.get("/api/players/1/avatar", follow_redirects=False)
-    client.patch("/api/players/1", json={"account_id": 200})
-    second = client.get("/api/players/1/avatar", follow_redirects=False)
+    first = admin_client.get("/api/players/1/avatar", follow_redirects=False)
+    admin_client.patch("/api/players/1", json={"account_id": 200})
+    second = admin_client.get("/api/players/1/avatar", follow_redirects=False)
 
     assert first.headers["cache-control"] == "no-cache"
     assert first.headers["location"] == "https://avatars.example/100.jpg"
@@ -958,7 +865,7 @@ def test_avatar_follows_a_changed_account(
 
 
 def test_get_user_includes_drafted_players(client: TestClient, db: Session):
-    team = UserTeam(name="My Team", user=User(username="drafter"))
+    team = UserTeam(name="My Team", user=User(steam_id="drafter"))
     item = Item(name="Glass Cannon")
     team.roster.append(
         UserTeamPlayer(player=Player(name="Zergyy"), price=800, items=[item])
@@ -993,31 +900,33 @@ def test_failed_avatar_lookup_is_not_repeated_at_once(
     assert calls == 1
 
 
-def test_team_capped_at_six(client: TestClient):
+def test_team_capped_at_six(admin_client: TestClient):
     names = [f"Player{i}" for i in range(1, 9)]
     for name in names:
-        _ = client.post("/api/players", json={"name": name})
+        _ = admin_client.post("/api/players", json={"name": name})
 
-    team = schemas.UserTeam.model_validate(client.get("/api/draft/team").json())
+    team = schemas.UserTeam.model_validate(admin_client.get("/api/draft/team").json())
 
     # Fill the draft team with 6 players directly.
     all_players = TypeAdapter(list[schemas.Player]).validate_python(
-        client.get("/api/players").json()
+        admin_client.get("/api/players").json()
     )
     for player in all_players[:6]:
-        response = client.post(
+        response = admin_client.post(
             f"/api/user-teams/{team.id}/players", json={"player_id": player.id}
         )
         assert response.status_code == 200
     filled = schemas.UserTeam.model_validate(
-        client.get(f"/api/user-teams/{team.id}").json()
+        admin_client.get(f"/api/user-teams/{team.id}").json()
     )
     assert len(filled.players) == 6
 
     # Any further accept should fail because the team is full.
-    offer = schemas.DraftOffer.model_validate(client.get("/api/draft/offer").json())
+    offer = schemas.DraftOffer.model_validate(
+        admin_client.get("/api/draft/offer").json()
+    )
     picked = offer.players[0]
-    response = client.post(
+    response = admin_client.post(
         "/api/draft/accept",
         json={"offer_id": offer.id, "player_id": picked.id},
     )
@@ -1067,26 +976,26 @@ def _deadlock_match_fixture(
     }
 
 
-def _create_rostered_players(client: TestClient) -> None:
+def _create_rostered_players(admin_client: TestClient) -> None:
     """Create two teams with players whose account ids match the fixture."""
     team_a = schemas.Team.model_validate(
-        client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
+        admin_client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
     )
     team_b = schemas.Team.model_validate(
-        client.post("/api/teams", json={"name": "Melee Creeps"}).json()
+        admin_client.post("/api/teams", json={"name": "Melee Creeps"}).json()
     )
     player_a = schemas.Player.model_validate(
-        client.post(
+        admin_client.post(
             "/api/players", json={"name": "Zergyy", "team_id": team_a.id}
         ).json()
     )
     player_b = schemas.Player.model_validate(
-        client.post(
+        admin_client.post(
             "/api/players", json={"name": "Birdring", "team_id": team_b.id}
         ).json()
     )
-    _ = client.patch(f"/api/players/{player_a.id}", json={"account_id": 9001})
-    _ = client.patch(f"/api/players/{player_b.id}", json={"account_id": 9002})
+    _ = admin_client.patch(f"/api/players/{player_a.id}", json={"account_id": 9001})
+    _ = admin_client.patch(f"/api/players/{player_b.id}", json={"account_id": 9002})
 
 
 def _single_match_fixture(
@@ -1173,14 +1082,14 @@ def test_extract_player_stats_from_single_endpoint_shape():
     assert stats[9002]["net_worth"] == 50000
 
 
-def test_import_match_from_single_endpoint_shape(client, monkeypatch, tmp_path):
-    _create_rostered_players(client)
+def test_import_match_from_single_endpoint_shape(admin_client, monkeypatch, tmp_path):
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "147812257.json").write_text(
         json.dumps(_single_match_fixture()), encoding="utf-8"
     )
 
-    response = client.post("/api/matches/import", json={"match_id": 147812257})
+    response = admin_client.post("/api/matches/import", json={"match_id": 147812257})
 
     assert response.status_code == 200
     match = schemas.Match.model_validate(response.json())
@@ -1236,73 +1145,83 @@ def test_parse_start_time_accepts_timestamp_and_string():
     assert iso == datetime(2026, 12, 6, 1, 45, 7, tzinfo=UTC)
 
 
-def test_assign_account_id(client: TestClient):
+def test_assign_account_id(admin_client: TestClient):
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
 
-    response = client.patch(f"/api/players/{player.id}", json={"account_id": 9001})
+    response = admin_client.patch(
+        f"/api/players/{player.id}", json={"account_id": 9001}
+    )
 
     assert response.status_code == 200
     assert schemas.Player.model_validate(response.json()).account_id == 9001
     fetched = schemas.Player.model_validate(
-        client.get(f"/api/players/{player.id}").json()
+        admin_client.get(f"/api/players/{player.id}").json()
     )
     assert fetched.account_id == 9001
 
 
-def test_assign_account_id_conflict(client: TestClient):
+def test_assign_account_id_conflict(admin_client: TestClient):
     first = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
     second = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Birdring"}).json()
+        admin_client.post("/api/players", json={"name": "Birdring"}).json()
     )
-    _ = client.patch(f"/api/players/{first.id}", json={"account_id": 9001})
+    _ = admin_client.patch(f"/api/players/{first.id}", json={"account_id": 9001})
 
-    response = client.patch(f"/api/players/{second.id}", json={"account_id": 9001})
+    response = admin_client.patch(
+        f"/api/players/{second.id}", json={"account_id": 9001}
+    )
 
     assert response.status_code == 409
 
 
-def test_assign_account_id_clears_value(client: TestClient):
+def test_assign_account_id_clears_value(admin_client: TestClient):
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
-    _ = client.patch(f"/api/players/{player.id}", json={"account_id": 9001})
+    _ = admin_client.patch(f"/api/players/{player.id}", json={"account_id": 9001})
 
-    response = client.patch(f"/api/players/{player.id}", json={"account_id": None})
+    response = admin_client.patch(
+        f"/api/players/{player.id}", json={"account_id": None}
+    )
 
     assert response.status_code == 200
     assert schemas.Player.model_validate(response.json()).account_id is None
 
 
-def test_assign_account_id_player_not_found(client: TestClient):
-    response = client.patch("/api/players/999", json={"account_id": 9001})
+def test_assign_account_id_player_not_found(admin_client: TestClient):
+    response = admin_client.patch("/api/players/999", json={"account_id": 9001})
 
     assert response.status_code == 404
 
 
-def test_create_player_with_account_id(client: TestClient):
-    response = client.post("/api/players", json={"name": "Zergyy", "account_id": 9001})
+def test_create_player_with_account_id(admin_client: TestClient):
+    response = admin_client.post(
+        "/api/players", json={"name": "Zergyy", "account_id": 9001}
+    )
 
     assert response.status_code == 201
     assert schemas.Player.model_validate(response.json()).account_id == 9001
 
 
-def _create_team(client: TestClient, name: str) -> schemas.TeamSummary:
+def _create_team(admin_client: TestClient, name: str) -> schemas.TeamSummary:
     return schemas.TeamSummary.model_validate(
-        client.post("/api/teams", json={"name": name}).json()
+        admin_client.post("/api/teams", json={"name": name}).json()
     )
 
 
-def test_patch_player_rename_keeps_other_fields(client: TestClient):
+def test_patch_player_rename_keeps_other_fields(admin_client: TestClient):
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
-    _ = client.patch(f"/api/players/{player.id}", json={"account_id": 9001})
+    _ = admin_client.patch(f"/api/players/{player.id}", json={"account_id": 9001})
 
-    response = client.patch(f"/api/players/{player.id}", json={"name": "Zergyy Jr"})
+    response = admin_client.patch(
+        f"/api/players/{player.id}", json={"name": "Zergyy Jr"}
+    )
 
     assert response.status_code == 200
     updated = schemas.Player.model_validate(response.json())
@@ -1310,39 +1229,43 @@ def test_patch_player_rename_keeps_other_fields(client: TestClient):
     assert updated.account_id == 9001
 
 
-def test_patch_player_reassign_team(client: TestClient):
-    team_a = _create_team(client, "Buff Enjoyers")
-    team_b = _create_team(client, "AUSKR")
+def test_patch_player_reassign_team(admin_client: TestClient):
+    team_a = _create_team(admin_client, "Buff Enjoyers")
+    team_b = _create_team(admin_client, "AUSKR")
     player = schemas.Player.model_validate(
-        client.post(
+        admin_client.post(
             "/api/players", json={"name": "Zergyy", "team_id": team_a.id}
         ).json()
     )
 
-    response = client.patch(f"/api/players/{player.id}", json={"team_id": team_b.id})
+    response = admin_client.patch(
+        f"/api/players/{player.id}", json={"team_id": team_b.id}
+    )
 
     assert response.status_code == 200
     assert schemas.Player.model_validate(response.json()).team_id == team_b.id
 
 
-def test_patch_player_clear_team(client: TestClient):
-    team = _create_team(client, "Buff Enjoyers")
+def test_patch_player_clear_team(admin_client: TestClient):
+    team = _create_team(admin_client, "Buff Enjoyers")
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy", "team_id": team.id}).json()
+        admin_client.post(
+            "/api/players", json={"name": "Zergyy", "team_id": team.id}
+        ).json()
     )
 
-    response = client.patch(f"/api/players/{player.id}", json={"team_id": None})
+    response = admin_client.patch(f"/api/players/{player.id}", json={"team_id": None})
 
     assert response.status_code == 200
     assert schemas.Player.model_validate(response.json()).team_id is None
 
 
-def test_patch_player_unknown_team_returns_404(client: TestClient):
+def test_patch_player_unknown_team_returns_404(admin_client: TestClient):
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
 
-    response = client.patch(f"/api/players/{player.id}", json={"team_id": 999})
+    response = admin_client.patch(f"/api/players/{player.id}", json={"team_id": 999})
 
     assert response.status_code == 404
 
@@ -1416,12 +1339,12 @@ def test_steam_id64_from_xml_missing_profile_raises():
         steam_ids._steam_id64_from_xml(body)
 
 
-def test_patch_player_sets_account_id_from_steam_url(client: TestClient):
+def test_patch_player_sets_account_id_from_steam_url(admin_client: TestClient):
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
 
-    response = client.patch(
+    response = admin_client.patch(
         f"/api/players/{player.id}",
         json={
             "steam_profile_url": "https://steamcommunity.com/profiles/76561198005742893/"
@@ -1433,12 +1356,12 @@ def test_patch_player_sets_account_id_from_steam_url(client: TestClient):
     assert updated.account_id == 45477165
 
 
-def test_patch_player_steam_url_wins_over_account_id(client: TestClient):
+def test_patch_player_steam_url_wins_over_account_id(admin_client: TestClient):
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
 
-    response = client.patch(
+    response = admin_client.patch(
         f"/api/players/{player.id}",
         json={
             "account_id": 111,
@@ -1450,12 +1373,12 @@ def test_patch_player_steam_url_wins_over_account_id(client: TestClient):
     assert schemas.Player.model_validate(response.json()).account_id == 45477165
 
 
-def test_patch_player_invalid_steam_url_returns_400(client: TestClient):
+def test_patch_player_invalid_steam_url_returns_400(admin_client: TestClient):
     player = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
 
-    response = client.patch(
+    response = admin_client.patch(
         f"/api/players/{player.id}",
         json={"steam_profile_url": "https://example.com/foo"},
     )
@@ -1463,16 +1386,16 @@ def test_patch_player_invalid_steam_url_returns_400(client: TestClient):
     assert response.status_code == 400
 
 
-def test_patch_player_steam_url_conflict_returns_409(client: TestClient):
+def test_patch_player_steam_url_conflict_returns_409(admin_client: TestClient):
     first = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Zergyy"}).json()
+        admin_client.post("/api/players", json={"name": "Zergyy"}).json()
     )
     second = schemas.Player.model_validate(
-        client.post("/api/players", json={"name": "Birdring"}).json()
+        admin_client.post("/api/players", json={"name": "Birdring"}).json()
     )
-    _ = client.patch(f"/api/players/{first.id}", json={"account_id": 45477165})
+    _ = admin_client.patch(f"/api/players/{first.id}", json={"account_id": 45477165})
 
-    response = client.patch(
+    response = admin_client.patch(
         f"/api/players/{second.id}",
         json={
             "steam_profile_url": "https://steamcommunity.com/profiles/76561198005742893/"
@@ -1482,16 +1405,16 @@ def test_patch_player_steam_url_conflict_returns_409(client: TestClient):
     assert response.status_code == 409
 
 
-def test_patch_player_partial_update_leaves_other_fields(client: TestClient):
-    team = _create_team(client, "Buff Enjoyers")
+def test_patch_player_partial_update_leaves_other_fields(admin_client: TestClient):
+    team = _create_team(admin_client, "Buff Enjoyers")
     player = schemas.Player.model_validate(
-        client.post(
+        admin_client.post(
             "/api/players",
             json={"name": "Zergyy", "team_id": team.id, "account_id": 9001},
         ).json()
     )
 
-    response = client.patch(f"/api/players/{player.id}", json={"name": "Renamed"})
+    response = admin_client.patch(f"/api/players/{player.id}", json={"name": "Renamed"})
 
     assert response.status_code == 200
     updated = schemas.Player.model_validate(response.json())
@@ -1500,41 +1423,45 @@ def test_patch_player_partial_update_leaves_other_fields(client: TestClient):
     assert updated.account_id == 9001
 
 
-def test_patch_team_rename(client: TestClient):
-    team = _create_team(client, "Buff Enjoyers")
+def test_patch_team_rename(admin_client: TestClient):
+    team = _create_team(admin_client, "Buff Enjoyers")
 
-    response = client.patch(f"/api/teams/{team.id}", json={"name": "Melee Creeps"})
+    response = admin_client.patch(
+        f"/api/teams/{team.id}", json={"name": "Melee Creeps"}
+    )
 
     assert response.status_code == 200
     updated = schemas.Team.model_validate(response.json())
     assert updated.name == "Melee Creeps"
 
 
-def test_patch_team_not_found(client: TestClient):
-    response = client.patch("/api/teams/999", json={"name": "Melee Creeps"})
+def test_patch_team_not_found(admin_client: TestClient):
+    response = admin_client.patch("/api/teams/999", json={"name": "Melee Creeps"})
 
     assert response.status_code == 404
 
 
-def test_patch_team_duplicate_name_conflict(client: TestClient):
-    _ = _create_team(client, "Buff Enjoyers")
-    other = _create_team(client, "AUSKR")
+def test_patch_team_duplicate_name_conflict(admin_client: TestClient):
+    _ = _create_team(admin_client, "Buff Enjoyers")
+    other = _create_team(admin_client, "AUSKR")
 
-    response = client.patch(f"/api/teams/{other.id}", json={"name": "Buff Enjoyers"})
+    response = admin_client.patch(
+        f"/api/teams/{other.id}", json={"name": "Buff Enjoyers"}
+    )
 
     assert response.status_code == 409
 
 
 def test_import_match_creates_match_and_stats(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ):
-    _create_rostered_players(client)
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(
         json.dumps(_deadlock_match_fixture()), encoding="utf-8"
     )
 
-    response = client.post("/api/matches/import", json={"match_id": 149431448})
+    response = admin_client.post("/api/matches/import", json={"match_id": 149431448})
 
     assert response.status_code == 200
     match = schemas.Match.model_validate(response.json())
@@ -1551,50 +1478,50 @@ def test_import_match_creates_match_and_stats(
     assert birdring.healing == 18721
 
 
-def test_import_match_is_idempotent(client: TestClient, monkeypatch, tmp_path):
-    _create_rostered_players(client)
+def test_import_match_is_idempotent(admin_client: TestClient, monkeypatch, tmp_path):
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(
         json.dumps(_deadlock_match_fixture()), encoding="utf-8"
     )
 
-    first = client.post("/api/matches/import", json={"match_id": 149431448})
-    second = client.post("/api/matches/import", json={"match_id": 149431448})
+    first = admin_client.post("/api/matches/import", json={"match_id": 149431448})
+    second = admin_client.post("/api/matches/import", json={"match_id": 149431448})
 
     assert first.status_code == 200
     assert second.status_code == 200
     match = schemas.Match.model_validate(second.json())
     assert len(match.player_stats) == 2
 
-    listing = client.get("/api/matches")
+    listing = admin_client.get("/api/matches")
     assert listing.status_code == 200
     matches = TypeAdapter(list[schemas.MatchSummary]).validate_python(listing.json())
     assert len(matches) == 1
 
 
 def test_import_match_unresolved_teams_returns_400(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ):
     # No players have account ids assigned, so both teams are unresolvable.
-    _ = client.post("/api/teams", json={"name": "Buff Enjoyers"})
-    _ = client.post("/api/teams", json={"name": "Melee Creeps"})
-    _ = client.post("/api/players", json={"name": "Zergyy"})
-    _ = client.post("/api/players", json={"name": "Birdring"})
+    _ = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"})
+    _ = admin_client.post("/api/teams", json={"name": "Melee Creeps"})
+    _ = admin_client.post("/api/players", json={"name": "Zergyy"})
+    _ = admin_client.post("/api/players", json={"name": "Birdring"})
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(
         json.dumps(_deadlock_match_fixture()), encoding="utf-8"
     )
 
-    response = client.post("/api/matches/import", json={"match_id": 149431448})
+    response = admin_client.post("/api/matches/import", json={"match_id": 149431448})
 
     assert response.status_code == 400
     assert "account ids" in response.json()["detail"]
 
 
 def test_import_match_fetches_and_caches_when_no_cache(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ):
-    _create_rostered_players(client)
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     calls: list[int] = []
     monkeypatch.setattr(
@@ -1603,7 +1530,7 @@ def test_import_match_fetches_and_caches_when_no_cache(
         lambda match_id: calls.append(match_id) or _deadlock_match_fixture(),
     )
 
-    response = client.post("/api/matches/import", json={"match_id": 149431448})
+    response = admin_client.post("/api/matches/import", json={"match_id": 149431448})
 
     assert response.status_code == 200
     assert calls == [149431448]
@@ -1611,9 +1538,9 @@ def test_import_match_fetches_and_caches_when_no_cache(
 
 
 def test_import_match_uses_cache_without_fetching(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ):
-    _create_rostered_players(client)
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(
         json.dumps(_deadlock_match_fixture()), encoding="utf-8"
@@ -1625,14 +1552,16 @@ def test_import_match_uses_cache_without_fetching(
         lambda match_id: calls.append(match_id) or _deadlock_match_fixture(),
     )
 
-    response = client.post("/api/matches/import", json={"match_id": 149431448})
+    response = admin_client.post("/api/matches/import", json={"match_id": 149431448})
 
     assert response.status_code == 200
     assert calls == []
 
 
-def test_import_match_refresh_fetches_anyway(client: TestClient, monkeypatch, tmp_path):
-    _create_rostered_players(client)
+def test_import_match_refresh_fetches_anyway(
+    admin_client: TestClient, monkeypatch, tmp_path
+):
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(
         json.dumps(_deadlock_match_fixture()), encoding="utf-8"
@@ -1644,7 +1573,7 @@ def test_import_match_refresh_fetches_anyway(client: TestClient, monkeypatch, tm
         lambda match_id: calls.append(match_id) or _deadlock_match_fixture(),
     )
 
-    response = client.post(
+    response = admin_client.post(
         "/api/matches/import", json={"match_id": 149431448, "refresh": True}
     )
 
@@ -1652,31 +1581,31 @@ def test_import_match_refresh_fetches_anyway(client: TestClient, monkeypatch, tm
     assert calls == [149431448]
 
 
-def test_get_match_and_list_matches(client: TestClient, monkeypatch, tmp_path):
-    _create_rostered_players(client)
+def test_get_match_and_list_matches(admin_client: TestClient, monkeypatch, tmp_path):
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(
         json.dumps(_deadlock_match_fixture()), encoding="utf-8"
     )
     imported = schemas.Match.model_validate(
-        client.post("/api/matches/import", json={"match_id": 149431448}).json()
+        admin_client.post("/api/matches/import", json={"match_id": 149431448}).json()
     )
 
-    listing = client.get("/api/matches")
+    listing = admin_client.get("/api/matches")
     assert listing.status_code == 200
     matches = TypeAdapter(list[schemas.MatchSummary]).validate_python(listing.json())
     assert [(m.valve_match_id, m.team1_name, m.team2_name) for m in matches] == [
         (149431448, "Buff Enjoyers", "Melee Creeps")
     ]
 
-    detail = client.get(f"/api/matches/{imported.id}")
+    detail = admin_client.get(f"/api/matches/{imported.id}")
     assert detail.status_code == 200
     match = schemas.Match.model_validate(detail.json())
     assert len(match.player_stats) == 2
 
 
-def test_get_match_not_found(client: TestClient):
-    response = client.get("/api/matches/999")
+def test_get_match_not_found(admin_client: TestClient):
+    response = admin_client.get("/api/matches/999")
 
     assert response.status_code == 404
 
@@ -1685,21 +1614,21 @@ def test_get_match_not_found(client: TestClient):
 
 
 def _import_fixture_match(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ) -> schemas.MatchSummary:
     """Import the shared deadlock fixture so a real (team-linked) match exists."""
-    _create_rostered_players(client)
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(
         json.dumps(_deadlock_match_fixture()), encoding="utf-8"
     )
-    _ = client.post("/api/matches/import", json={"match_id": 149431448})
-    listing = client.get("/api/matches")
+    _ = admin_client.post("/api/matches/import", json={"match_id": 149431448})
+    listing = admin_client.get("/api/matches")
     return TypeAdapter(list[schemas.MatchSummary]).validate_python(listing.json())[0]
 
 
-def test_create_tournament_default_region(client: TestClient):
-    response = client.post("/api/tournaments", json={"name": "NA Qualifiers"})
+def test_create_tournament_default_region(admin_client: TestClient):
+    response = admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"})
 
     assert response.status_code == 201
     tournament = schemas.Tournament.model_validate(response.json())
@@ -1709,8 +1638,8 @@ def test_create_tournament_default_region(client: TestClient):
     assert tournament.matches == []
 
 
-def test_create_tournament_with_region(client: TestClient):
-    response = client.post(
+def test_create_tournament_with_region(admin_client: TestClient):
+    response = admin_client.post(
         "/api/tournaments", json={"name": "EU Masters", "region": "EU"}
     )
 
@@ -1719,21 +1648,25 @@ def test_create_tournament_with_region(client: TestClient):
     assert tournament.region == Region.EU
 
 
-def test_create_tournament_long_name(client: TestClient):
+def test_create_tournament_long_name(admin_client: TestClient):
     name = "Deadlock Night Shift #67 - North America"
     assert len(name) > 32
-    response = client.post("/api/tournaments", json={"name": name, "region": "NA"})
+    response = admin_client.post(
+        "/api/tournaments", json={"name": name, "region": "NA"}
+    )
 
     assert response.status_code == 201
     assert schemas.Tournament.model_validate(response.json()).name == name
 
 
-def test_list_tournaments(client: TestClient):
-    _ = client.post("/api/tournaments", json={"name": "NA Qualifiers"})
-    _ = client.post("/api/tournaments", json={"name": "EU Masters", "region": "APAC"})
+def test_list_tournaments(admin_client: TestClient):
+    _ = admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"})
+    _ = admin_client.post(
+        "/api/tournaments", json={"name": "EU Masters", "region": "APAC"}
+    )
 
     listing = TypeAdapter(list[schemas.TournamentSummary]).validate_python(
-        client.get("/api/tournaments").json()
+        admin_client.get("/api/tournaments").json()
     )
 
     assert [(t.name, t.region) for t in listing] == [
@@ -1742,17 +1675,17 @@ def test_list_tournaments(client: TestClient):
     ]
 
 
-def test_duplicate_tournament_name_conflict(client: TestClient):
-    first = client.post("/api/tournaments", json={"name": "NA Qualifiers"})
+def test_duplicate_tournament_name_conflict(admin_client: TestClient):
+    first = admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"})
     assert first.status_code == 201
 
-    duplicate = client.post("/api/tournaments", json={"name": "NA Qualifiers"})
+    duplicate = admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"})
 
     assert duplicate.status_code == 409
 
 
-def test_create_tournament_invalid_region(client: TestClient):
-    response = client.post(
+def test_create_tournament_invalid_region(admin_client: TestClient):
+    response = admin_client.post(
         "/api/tournaments", json={"name": "Bad Region", "region": "SA"}
     )
 
@@ -1765,12 +1698,12 @@ def test_get_tournament_not_found(client: TestClient):
     assert response.status_code == 404
 
 
-def test_patch_tournament_rename_and_region(client: TestClient):
+def test_patch_tournament_rename_and_region(admin_client: TestClient):
     tournament = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
 
-    response = client.patch(
+    response = admin_client.patch(
         f"/api/tournaments/{tournament.id}",
         json={"name": "NA Playoffs", "region": "NA"},
     )
@@ -1781,45 +1714,47 @@ def test_patch_tournament_rename_and_region(client: TestClient):
     assert updated.region == Region.NA
 
 
-def test_patch_tournament_clears_region(client: TestClient):
+def test_patch_tournament_clears_region(admin_client: TestClient):
     tournament = schemas.Tournament.model_validate(
-        client.post(
+        admin_client.post(
             "/api/tournaments", json={"name": "NA Qualifiers", "region": "NA"}
         ).json()
     )
 
-    response = client.patch(f"/api/tournaments/{tournament.id}", json={"region": None})
+    response = admin_client.patch(
+        f"/api/tournaments/{tournament.id}", json={"region": None}
+    )
 
     assert response.status_code == 200
     assert schemas.Tournament.model_validate(response.json()).region is None
 
 
-def test_patch_tournament_duplicate_name_conflict(client: TestClient):
-    _ = client.post("/api/tournaments", json={"name": "NA Qualifiers"})
+def test_patch_tournament_duplicate_name_conflict(admin_client: TestClient):
+    _ = admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"})
     other = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "EU Masters"}).json()
+        admin_client.post("/api/tournaments", json={"name": "EU Masters"}).json()
     )
 
-    response = client.patch(
+    response = admin_client.patch(
         f"/api/tournaments/{other.id}", json={"name": "NA Qualifiers"}
     )
 
     assert response.status_code == 409
 
 
-def test_patch_tournament_not_found(client: TestClient):
-    response = client.patch("/api/tournaments/999", json={"name": "EU Masters"})
+def test_patch_tournament_not_found(admin_client: TestClient):
+    response = admin_client.patch("/api/tournaments/999", json={"name": "EU Masters"})
 
     assert response.status_code == 404
 
 
-def test_add_match_to_tournament(client: TestClient, monkeypatch, tmp_path):
-    match = _import_fixture_match(client, monkeypatch, tmp_path)
+def test_add_match_to_tournament(admin_client: TestClient, monkeypatch, tmp_path):
+    match = _import_fixture_match(admin_client, monkeypatch, tmp_path)
     tournament = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
 
-    response = client.post(
+    response = admin_client.post(
         f"/api/tournaments/{tournament.id}/matches", json={"match_id": match.id}
     )
 
@@ -1830,21 +1765,21 @@ def test_add_match_to_tournament(client: TestClient, monkeypatch, tmp_path):
 
     # The match list now reports the tournament assignment.
     listing = TypeAdapter(list[schemas.MatchSummary]).validate_python(
-        client.get("/api/matches").json()
+        admin_client.get("/api/matches").json()
     )
     assert listing[0].tournament_id == tournament.id
 
 
-def test_add_match_twice_conflict(client: TestClient, monkeypatch, tmp_path):
-    match = _import_fixture_match(client, monkeypatch, tmp_path)
+def test_add_match_twice_conflict(admin_client: TestClient, monkeypatch, tmp_path):
+    match = _import_fixture_match(admin_client, monkeypatch, tmp_path)
     tournament = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
-    _ = client.post(
+    _ = admin_client.post(
         f"/api/tournaments/{tournament.id}/matches", json={"match_id": match.id}
     )
 
-    response = client.post(
+    response = admin_client.post(
         f"/api/tournaments/{tournament.id}/matches", json={"match_id": match.id}
     )
 
@@ -1853,84 +1788,94 @@ def test_add_match_twice_conflict(client: TestClient, monkeypatch, tmp_path):
 
 
 def test_add_match_already_in_other_tournament_conflict(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ):
-    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    match = _import_fixture_match(admin_client, monkeypatch, tmp_path)
     first = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
     second = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "EU Masters"}).json()
+        admin_client.post("/api/tournaments", json={"name": "EU Masters"}).json()
     )
-    _ = client.post(f"/api/tournaments/{first.id}/matches", json={"match_id": match.id})
+    _ = admin_client.post(
+        f"/api/tournaments/{first.id}/matches", json={"match_id": match.id}
+    )
 
-    response = client.post(
+    response = admin_client.post(
         f"/api/tournaments/{second.id}/matches", json={"match_id": match.id}
     )
 
     assert response.status_code == 409
 
 
-def test_add_match_to_missing_tournament(client: TestClient, monkeypatch, tmp_path):
-    match = _import_fixture_match(client, monkeypatch, tmp_path)
+def test_add_match_to_missing_tournament(
+    admin_client: TestClient, monkeypatch, tmp_path
+):
+    match = _import_fixture_match(admin_client, monkeypatch, tmp_path)
 
-    response = client.post("/api/tournaments/999/matches", json={"match_id": match.id})
+    response = admin_client.post(
+        "/api/tournaments/999/matches", json={"match_id": match.id}
+    )
 
     assert response.status_code == 404
 
 
-def test_add_missing_match_to_tournament(client: TestClient):
+def test_add_missing_match_to_tournament(admin_client: TestClient):
     tournament = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
 
-    response = client.post(
+    response = admin_client.post(
         f"/api/tournaments/{tournament.id}/matches", json={"match_id": 999}
     )
 
     assert response.status_code == 404
 
 
-def test_remove_match_from_tournament(client: TestClient, monkeypatch, tmp_path):
-    match = _import_fixture_match(client, monkeypatch, tmp_path)
+def test_remove_match_from_tournament(admin_client: TestClient, monkeypatch, tmp_path):
+    match = _import_fixture_match(admin_client, monkeypatch, tmp_path)
     tournament = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
-    _ = client.post(
+    _ = admin_client.post(
         f"/api/tournaments/{tournament.id}/matches", json={"match_id": match.id}
     )
 
-    response = client.delete(f"/api/tournaments/{tournament.id}/matches/{match.id}")
+    response = admin_client.delete(
+        f"/api/tournaments/{tournament.id}/matches/{match.id}"
+    )
 
     assert response.status_code == 200
     tournament = schemas.Tournament.model_validate(response.json())
     assert tournament.matches == []
 
     listing = TypeAdapter(list[schemas.MatchSummary]).validate_python(
-        client.get("/api/matches").json()
+        admin_client.get("/api/matches").json()
     )
     assert listing[0].tournament_id is None
 
 
 def test_remove_match_not_in_tournament_returns_404(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ):
-    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    match = _import_fixture_match(admin_client, monkeypatch, tmp_path)
     tournament = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
 
-    response = client.delete(f"/api/tournaments/{tournament.id}/matches/{match.id}")
+    response = admin_client.delete(
+        f"/api/tournaments/{tournament.id}/matches/{match.id}"
+    )
 
     assert response.status_code == 404
 
 
 def test_remove_match_from_missing_tournament_returns_404(
-    client: TestClient, monkeypatch, tmp_path
+    admin_client: TestClient, monkeypatch, tmp_path
 ):
-    match = _import_fixture_match(client, monkeypatch, tmp_path)
+    match = _import_fixture_match(admin_client, monkeypatch, tmp_path)
 
-    response = client.delete(f"/api/tournaments/999/matches/{match.id}")
+    response = admin_client.delete(f"/api/tournaments/999/matches/{match.id}")
 
     assert response.status_code == 404
 
@@ -2092,11 +2037,9 @@ def test_accept_offer_persists_items(db: Session):
     db.add_all([player, item])
     db.commit()
 
-    user = db.scalar(select(User).where(User.username == "draft_user"))
-    if user is None:
-        from dl_fantasy.services.draft_service import get_or_create_default_user
-
-        user = get_or_create_default_user(db)
+    user = User(steam_id="drafter")
+    db.add(user)
+    db.commit()
     offer_store.set_active(
         Offer(
             id=101,
@@ -2119,8 +2062,8 @@ def test_accept_offer_persists_items(db: Session):
 # --- Scoring endpoints ---
 
 
-def test_create_and_list_items(client: TestClient):
-    response = client.post(
+def test_create_and_list_items(admin_client: TestClient):
+    response = admin_client.post(
         "/api/items",
         json={
             "name": "Glass Cannon",
@@ -2135,15 +2078,15 @@ def test_create_and_list_items(client: TestClient):
     item = schemas.Item.model_validate(response.json())
     assert item.name == "Glass Cannon"
 
-    listing = client.get("/api/items")
+    listing = admin_client.get("/api/items")
     assert listing.status_code == 200
     items = TypeAdapter(list[schemas.Item]).validate_python(listing.json())
     assert len(items) == 1
     assert items[0].icon is None
 
 
-def test_item_icon_round_trip(client: TestClient):
-    created = client.post(
+def test_item_icon_round_trip(admin_client: TestClient):
+    created = admin_client.post(
         "/api/items", json={"name": "Iconic", "icon": "headshot_booster"}
     )
     assert created.status_code == 201
@@ -2151,28 +2094,32 @@ def test_item_icon_round_trip(client: TestClient):
     assert created.json()["icon"] == "headshot_booster"
 
     # Patching other fields leaves the icon alone.
-    patched = client.patch(f"/api/items/{item_id}", json={"description": "x"})
+    patched = admin_client.patch(f"/api/items/{item_id}", json={"description": "x"})
     assert patched.json()["icon"] == "headshot_booster"
 
-    patched = client.patch(f"/api/items/{item_id}", json={"icon": "toxic_bullets"})
+    patched = admin_client.patch(
+        f"/api/items/{item_id}", json={"icon": "toxic_bullets"}
+    )
     assert patched.json()["icon"] == "toxic_bullets"
 
     # An explicit null clears it.
-    cleared = client.patch(f"/api/items/{item_id}", json={"icon": None})
+    cleared = admin_client.patch(f"/api/items/{item_id}", json={"icon": None})
     assert cleared.json()["icon"] is None
-    assert client.get(f"/api/items/{item_id}").json()["icon"] is None
+    assert admin_client.get(f"/api/items/{item_id}").json()["icon"] is None
 
 
-def test_item_empty_icon_is_stored_as_none(client: TestClient):
-    created = client.post("/api/items", json={"name": "Plain", "icon": ""})
+def test_item_empty_icon_is_stored_as_none(admin_client: TestClient):
+    created = admin_client.post("/api/items", json={"name": "Plain", "icon": ""})
     assert created.status_code == 201
     assert created.json()["icon"] is None
-    patched = client.patch(f"/api/items/{created.json()['id']}", json={"icon": ""})
+    patched = admin_client.patch(
+        f"/api/items/{created.json()['id']}", json={"icon": ""}
+    )
     assert patched.json()["icon"] is None
 
 
-def test_create_and_get_scheme(client: TestClient):
-    response = client.post(
+def test_create_and_get_scheme(admin_client: TestClient):
+    response = admin_client.post(
         "/api/scoring-schemes",
         json={
             "name": "Custom",
@@ -2191,7 +2138,7 @@ def test_create_and_get_scheme(client: TestClient):
     scheme = schemas.ScoringSchemeSummary.model_validate(response.json())
     assert scheme.points[scheme_points_stat(scheme, "kills")] == 5
 
-    fetched = client.get(f"/api/scoring-schemes/{scheme.id}")
+    fetched = admin_client.get(f"/api/scoring-schemes/{scheme.id}")
     assert fetched.status_code == 200
 
 
@@ -2199,19 +2146,21 @@ def scheme_points_stat(scheme: schemas.ScoringSchemeSummary, key: str) -> Stat:
     return next(k for k in scheme.points if k.value == key)
 
 
-def test_score_test_endpoint_default_scheme(client: TestClient, monkeypatch, tmp_path):
-    _create_rostered_players(client)
+def test_score_test_endpoint_default_scheme(
+    admin_client: TestClient, monkeypatch, tmp_path
+):
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(json.dumps(_deadlock_match_fixture()))
-    _ = client.post("/api/matches/import", json={"match_id": 149431448})
+    _ = admin_client.post("/api/matches/import", json={"match_id": 149431448})
 
     players = TypeAdapter(list[schemas.Player]).validate_python(
-        client.get("/api/players").json()
+        admin_client.get("/api/players").json()
     )
     zergyy = next(p for p in players if p.name == "Zergyy")
-    match_id = client.get("/api/matches").json()[0]["id"]
+    match_id = admin_client.get("/api/matches").json()[0]["id"]
 
-    response = client.post(
+    response = admin_client.post(
         "/api/scores/test",
         json={
             "match_ids": [match_id],
@@ -2228,34 +2177,33 @@ def test_score_test_endpoint_default_scheme(client: TestClient, monkeypatch, tmp
     assert round(result.total, 2) == round(result.players[0].total, 2)
 
 
-def test_score_tournament_persists_and_lists(client: TestClient, monkeypatch, tmp_path):
-    _create_rostered_players(client)
+def test_score_tournament_persists_and_lists(
+    admin_client: TestClient, monkeypatch, tmp_path
+):
+    _create_rostered_players(admin_client)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     (tmp_path / "149431448.json").write_text(json.dumps(_deadlock_match_fixture()))
-    _ = client.post("/api/matches/import", json={"match_id": 149431448})
-    match_id = client.get("/api/matches").json()[0]["id"]
+    _ = admin_client.post("/api/matches/import", json={"match_id": 149431448})
+    match_id = admin_client.get("/api/matches").json()[0]["id"]
     tournament = schemas.Tournament.model_validate(
-        client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
+        admin_client.post("/api/tournaments", json={"name": "NA Qualifiers"}).json()
     )
-    _ = client.post(
+    _ = admin_client.post(
         f"/api/tournaments/{tournament.id}/matches", json={"match_id": match_id}
     )
 
     players = TypeAdapter(list[schemas.Player]).validate_python(
-        client.get("/api/players").json()
+        admin_client.get("/api/players").json()
     )
     zergyy = next(p for p in players if p.name == "Zergyy")
-    user = schemas.User.model_validate(
-        client.post("/api/users", json={"username": "Yoshi"}).json()
-    )
     team = schemas.UserTeam.model_validate(
-        client.post(
-            "/api/user-teams", json={"name": "30 minute egg", "user_id": user.id}
-        ).json()
+        admin_client.post("/api/user-teams", json={"name": "30 minute egg"}).json()
     )
-    _ = client.post(f"/api/user-teams/{team.id}/players", json={"player_id": zergyy.id})
+    _ = admin_client.post(
+        f"/api/user-teams/{team.id}/players", json={"player_id": zergyy.id}
+    )
 
-    response = client.post(
+    response = admin_client.post(
         f"/api/scores/tournament/{tournament.id}", json={"scheme_id": None}
     )
     assert response.status_code == 200
@@ -2267,25 +2215,25 @@ def test_score_tournament_persists_and_lists(client: TestClient, monkeypatch, tm
         if score.user_team_id == team.id:
             assert round(score.total, 2) == round(27 + 13 + 48.717 + 8.355, 2)
 
-    listing = client.get(f"/api/scores/tournament/{tournament.id}")
+    listing = admin_client.get(f"/api/scores/tournament/{tournament.id}")
     assert listing.status_code == 200
     stored = TypeAdapter(list[schemas.UserScoreOut]).validate_python(listing.json())
     assert len(stored) == 1
 
 
 def test_pages_and_api_have_separate_urls(
-    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    admin_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     (tmp_path / "index.html").write_text("<html></html>")
     monkeypatch.setattr("dl_fantasy.app.FRONTEND_DIST", tmp_path)
-    team = client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
-    player = client.post("/api/players", json={"name": "Zergyy"}).json()
+    team = admin_client.post("/api/teams", json={"name": "Buff Enjoyers"}).json()
+    player = admin_client.post("/api/players", json={"name": "Zergyy"}).json()
 
     for path in (f"/teams/{team['id']}", f"/players/{player['id']}"):
-        assert client.get(path).text == "<html></html>"
-        assert client.get(f"/api{path}").json()["id"] == 1
+        assert admin_client.get(path).text == "<html></html>"
+        assert admin_client.get(f"/api{path}").json()["id"] == 1
 
-    unknown = client.get("/api/nope")
+    unknown = admin_client.get("/api/nope")
     assert unknown.status_code == 404
     assert unknown.headers["content-type"] == "application/json"
 
@@ -2340,12 +2288,14 @@ def test_frontend_hashed_assets_are_cached_forever(
     assert "cache-control" not in page.headers
 
 
-def test_update_item_effects_keeps_same_stat(client: TestClient):
+def test_update_item_effects_keeps_same_stat(admin_client: TestClient):
     effect = {"stat": "damage", "multiplier": 1.25, "add_points": 0}
-    created = client.post("/api/items", json={"name": "Glass", "effects": [effect]})
+    created = admin_client.post(
+        "/api/items", json={"name": "Glass", "effects": [effect]}
+    )
 
     changed = {**effect, "multiplier": 1.5}
-    response = client.patch(
+    response = admin_client.patch(
         f"/api/items/{created.json()['id']}", json={"effects": [changed]}
     )
 
@@ -2353,47 +2303,55 @@ def test_update_item_effects_keeps_same_stat(client: TestClient):
     assert response.json()["effects"] == [changed]
 
 
-def test_deleted_seed_item_stays_deleted(client: TestClient, db: Session):
+def test_deleted_seed_item_stays_deleted(admin_client: TestClient, db: Session):
     _ = seed.seed_default_scoring(db)
-    item_id = client.get("/api/items").json()[0]["id"]
+    item_id = admin_client.get("/api/items").json()[0]["id"]
 
-    assert client.delete(f"/api/items/{item_id}").status_code == 204
+    assert admin_client.delete(f"/api/items/{item_id}").status_code == 204
     _ = seed.seed_default_scoring(db)
 
-    assert len(client.get("/api/items").json()) == 5
+    assert len(admin_client.get("/api/items").json()) == 5
 
 
-def test_default_scheme_cannot_be_deleted(client: TestClient):
-    first = client.post("/api/scoring-schemes", json={"name": "A", "is_default": True})
-    second = client.post("/api/scoring-schemes", json={"name": "B"})
+def test_default_scheme_cannot_be_deleted(admin_client: TestClient):
+    first = admin_client.post(
+        "/api/scoring-schemes", json={"name": "A", "is_default": True}
+    )
+    second = admin_client.post("/api/scoring-schemes", json={"name": "B"})
 
     assert (
-        client.delete(f"/api/scoring-schemes/{first.json()['id']}").status_code == 409
+        admin_client.delete(f"/api/scoring-schemes/{first.json()['id']}").status_code
+        == 409
     )
     assert (
-        client.delete(f"/api/scoring-schemes/{second.json()['id']}").status_code == 204
+        admin_client.delete(f"/api/scoring-schemes/{second.json()['id']}").status_code
+        == 204
     )
 
 
 @pytest.mark.parametrize("path", ["players", "teams", "matches", "tournaments"])
-def test_delete_missing_row(client: TestClient, path: str):
-    assert client.delete(f"/api/{path}/999").status_code == 404
+def test_delete_missing_row(admin_client: TestClient, path: str):
+    assert admin_client.delete(f"/api/{path}/999").status_code == 404
 
 
-def test_create_player_from_steam_profile_url(client: TestClient):
+def test_create_player_from_steam_profile_url(admin_client: TestClient):
     # A steamID64 is the account id plus a fixed offset, so no lookup is needed.
     url = f"https://steamcommunity.com/profiles/{76561197960265728 + 907057613}"
-    created = client.post(
+    created = admin_client.post(
         "/api/players", json={"name": "Yoshi", "steam_profile_url": url}
     )
     assert created.status_code == 201
     assert created.json()["account_id"] == 907057613
 
-    again = client.post("/api/players", json={"name": "Copy", "steam_profile_url": url})
+    again = admin_client.post(
+        "/api/players", json={"name": "Copy", "steam_profile_url": url}
+    )
     assert again.status_code == 409
-    bad = client.post("/api/players", json={"name": "Bad", "steam_profile_url": "nope"})
+    bad = admin_client.post(
+        "/api/players", json={"name": "Bad", "steam_profile_url": "nope"}
+    )
     assert bad.status_code == 400
-    assert len(client.get("/api/players").json()) == 1
+    assert len(admin_client.get("/api/players").json()) == 1
 
 
 def _add_match(

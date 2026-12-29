@@ -267,14 +267,13 @@ class DraftAccept(BaseModel):
     player_id: int
 
 
-class UserCreate(BaseModel):
-    username: str = Field(min_length=1, max_length=32)
-    role: UserRole = UserRole.STANDARD
+class AdminAdd(BaseModel):
+    # A Steam id, or a profile URL that resolves to one.
+    steam: str = Field(min_length=1, max_length=200)
 
 
 class UserTeamCreate(BaseModel):
     name: str = Field(min_length=1, max_length=32)
-    user_id: int
 
 
 class UserTeamAddPlayer(BaseModel):
@@ -300,19 +299,31 @@ class UserTeam(BaseModel):
 
 
 class UserSummary(BaseModel):
+    """An account as admins see it."""
+
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
     id: int
-    username: str
+    steam_id: str
+    display_name: str | None
     role: UserRole
+
+
+class SignedInUser(BaseModel):
+    """The visitor's own account."""
+
+    id: int
+    display_name: str | None
+    is_admin: bool
 
 
 class User(BaseModel):
+    """An account as anyone sees it, so without its Steam id or role."""
+
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
     id: int
-    username: str
-    role: UserRole
+    display_name: str | None
     user_teams: list[UserTeam] = Field(default_factory=list)
 
 

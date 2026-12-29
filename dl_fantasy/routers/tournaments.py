@@ -15,6 +15,7 @@ from dl_fantasy.models import (
     TournamentEvent,
     TournamentTeam,
 )
+from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.services import match_history, scoring
 from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync import schedule
@@ -92,7 +93,12 @@ def _to_tournament_response(tournament: Tournament) -> schemas.Tournament:
     )
 
 
-@router.post("", response_model=schemas.Tournament, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=schemas.Tournament,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[AdminOnly],
+)
 def create_tournament(
     payload: schemas.TournamentCreate, db: DbSession
 ) -> schemas.Tournament:
@@ -154,7 +160,9 @@ def get_tournament(tournament_id: int, db: DbSession) -> schemas.Tournament:
     return _to_tournament_response(_load_tournament(db, tournament_id))
 
 
-@router.patch("/{tournament_id}", response_model=schemas.Tournament)
+@router.patch(
+    "/{tournament_id}", response_model=schemas.Tournament, dependencies=[AdminOnly]
+)
 def update_tournament(
     tournament_id: int, payload: schemas.TournamentPatch, db: DbSession
 ) -> schemas.Tournament:
@@ -209,7 +217,11 @@ def update_tournament(
     return _to_tournament_response(_load_tournament(db, tournament_id))
 
 
-@router.post("/{tournament_id}/matches", response_model=schemas.Tournament)
+@router.post(
+    "/{tournament_id}/matches",
+    response_model=schemas.Tournament,
+    dependencies=[AdminOnly],
+)
 def add_match_to_tournament(
     tournament_id: int, payload: schemas.TournamentAddMatch, db: DbSession
 ) -> schemas.Tournament:
@@ -233,7 +245,11 @@ def add_match_to_tournament(
     return _to_tournament_response(_load_tournament(db, tournament_id))
 
 
-@router.delete("/{tournament_id}/matches/{match_id}", response_model=schemas.Tournament)
+@router.delete(
+    "/{tournament_id}/matches/{match_id}",
+    response_model=schemas.Tournament,
+    dependencies=[AdminOnly],
+)
 def remove_match_from_tournament(
     tournament_id: int, match_id: int, db: DbSession
 ) -> schemas.Tournament:
@@ -257,7 +273,9 @@ def remove_match_from_tournament(
     return _to_tournament_response(_load_tournament(db, tournament_id))
 
 
-@router.delete("/{tournament_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{tournament_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
+)
 def delete_tournament(tournament_id: int, db: DbSession) -> None:
     """Delete a tournament, its scores and its event. Its matches are kept."""
     tournament = db.get(Tournament, tournament_id)

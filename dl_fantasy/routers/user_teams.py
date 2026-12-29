@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
-from dl_fantasy.models import Player, User, UserTeam, UserTeamPlayer
+from dl_fantasy.models import Player, UserTeam, UserTeamPlayer
+from dl_fantasy.routers._auth import AdminOnly, CurrentUser
 from dl_fantasy.services import draft_service
 
 router = APIRouter(prefix="/user-teams", tags=["user-teams"])
@@ -35,23 +36,20 @@ def _reload_user_team(db: Session, team_id: int) -> schemas.UserTeam:
 
 @router.post("", response_model=schemas.UserTeam, status_code=status.HTTP_201_CREATED)
 def create_user_team(
-    payload: schemas.UserTeamCreate, db: DbSession
+    payload: schemas.UserTeamCreate, db: DbSession, user: CurrentUser
 ) -> schemas.UserTeam:
-    if db.get(User, payload.user_id) is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
+    """Create a team for the signed-in user."""
     duplicate = db.scalar(
         select(UserTeam).where(
-            UserTeam.user_id == payload.user_id, UserTeam.name == payload.name
+            UserTeam.user_id == user.id, UserTeam.name == payload.name
         )
     )
     if duplicate is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This user already has a team with this name",
+            detail="You already have a team with this name",
         )
-    user_team = UserTeam(name=payload.name, user_id=payload.user_id)
+    user_team = UserTeam(name=payload.name, user_id=user.id)
     db.add(user_team)
     try:
         db.commit()
@@ -59,7 +57,7 @@ def create_user_team(
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This user already has a team with this name",
+            detail="You already have a team with this name",
         ) from None
     return _reload_user_team(db, user_team.id)
 
@@ -83,7 +81,12 @@ def get_user_team(user_team_id: int, db: DbSession) -> schemas.UserTeam:
     return draft_service.user_team_to_schema(user_team)
 
 
-@router.post("/{user_team_id}/players", response_model=schemas.UserTeam)
+# Admins only: this skips the draft, so it allows any player and a full team.
+@router.post(
+    "/{user_team_id}/players",
+    response_model=schemas.UserTeam,
+    dependencies=[AdminOnly],
+)
 def add_player_to_user_team(
     user_team_id: int, payload: schemas.UserTeamAddPlayer, db: DbSession
 ) -> schemas.UserTeam:
@@ -107,7 +110,13 @@ def add_player_to_user_team(
     return _reload_user_team(db, user_team_id)
 
 
-@router.delete("/{user_team_id}/players/{player_id}", response_model=schemas.UserTeam)
+# TODO: admins only for now, as a development tool. Replace this once users have a
+# proper way to remove players from their own teams.
+@router.delete(
+    "/{user_team_id}/players/{player_id}",
+    response_model=schemas.UserTeam,
+    dependencies=[AdminOnly],
+)
 def remove_player_from_user_team(
     user_team_id: int, player_id: int, db: DbSession
 ) -> schemas.UserTeam:

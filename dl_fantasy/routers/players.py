@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Player, PlayerAccount, Team
+from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.services import (
     accounts,
     avatars,
@@ -24,7 +25,12 @@ router = APIRouter(prefix="/players", tags=["players"])
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-@router.post("", response_model=schemas.Player, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=schemas.Player,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[AdminOnly],
+)
 def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
     if payload.team_id is not None and db.get(Team, payload.team_id) is None:
         raise HTTPException(
@@ -49,7 +55,7 @@ def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
     return player
 
 
-@router.patch("/{player_id}", response_model=schemas.Player)
+@router.patch("/{player_id}", response_model=schemas.Player, dependencies=[AdminOnly])
 def update_player(
     player_id: int, payload: schemas.PlayerPatch, db: DbSession
 ) -> Player:
@@ -143,12 +149,20 @@ def _accounts_of(db: Session, player: Player) -> schemas.PlayerAccounts:
     )
 
 
-@router.get("/{player_id}/accounts", response_model=schemas.PlayerAccounts)
+@router.get(
+    "/{player_id}/accounts",
+    response_model=schemas.PlayerAccounts,
+    dependencies=[AdminOnly],
+)
 def list_player_accounts(player_id: int, db: DbSession) -> schemas.PlayerAccounts:
     return _accounts_of(db, get_player(player_id, db))
 
 
-@router.post("/{player_id}/accounts", response_model=schemas.PlayerAccounts)
+@router.post(
+    "/{player_id}/accounts",
+    response_model=schemas.PlayerAccounts,
+    dependencies=[AdminOnly],
+)
 def add_player_account(
     player_id: int, payload: schemas.PlayerAccountAdd, db: DbSession
 ) -> schemas.PlayerAccounts:
@@ -172,7 +186,9 @@ def add_player_account(
 
 
 @router.delete(
-    "/{player_id}/accounts/{account_id}", response_model=schemas.PlayerAccounts
+    "/{player_id}/accounts/{account_id}",
+    response_model=schemas.PlayerAccounts,
+    dependencies=[AdminOnly],
 )
 def remove_player_account(
     player_id: int, account_id: int, db: DbSession
@@ -236,7 +252,9 @@ async def get_player_avatar(
     )
 
 
-@router.delete("/{player_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{player_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
+)
 def delete_player(player_id: int, db: DbSession) -> None:
     deletion.delete_player(db, get_player(player_id, db))
     db.commit()

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useSession } from '../hooks/useSession'
+import { SignInLink } from './SignIn'
 import './SiteLayout.css'
 
 const LINKS = [
@@ -60,9 +62,44 @@ export function SiteLayout() {
               {label}
             </NavLink>
           ))}
+          <AccountMenu />
         </nav>
       </div>
       <Outlet />
     </>
+  )
+}
+
+/** Who is signed in, at the bottom of the menu. */
+function AccountMenu() {
+  const { user, loading, signOut } = useSession()
+  const [error, setError] = useState<string | null>(null)
+
+  if (loading) {
+    return null
+  }
+  return (
+    <div className="site-menu__account">
+      {user === null ? (
+        <SignInLink />
+      ) : (
+        <>
+          {user.is_admin && <NavLink to="/admin">Admin</NavLink>}
+          <span className="site-menu__user">{user.display_name ?? 'Signed in'}</span>
+          <button
+            type="button"
+            className="site-menu__sign-out"
+            onClick={() => {
+              signOut().catch((err: unknown) =>
+                setError(err instanceof Error ? err.message : String(err)),
+              )
+            }}
+          >
+            Sign out
+          </button>
+          {error !== null && <p className="error">{error}</p>}
+        </>
+      )}
+    </div>
   )
 }

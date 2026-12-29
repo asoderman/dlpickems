@@ -1,0 +1,33 @@
+/* Specific enough to win over the menu's own link styles. */
+a.sign-in-link.sign-in-link {
+  display: inline-block;
+  padding: 0.6rem 1rem;
+  font-family: var(--dl-font-oracle);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  text-transform: none;
+  text-decoration: none;
+  color: var(--dl-off-black);
+  background: var(--dl-off-white);
+  border: 0;
+  border-radius: 4px;
+  opacity: 1;
+}
+
+a.sign-in-link.sign-in-link:hover {
+  background: #fff;
+}
+
+.sign-in-prompt {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.sign-in-prompt p {
+  margin: 0;
+}

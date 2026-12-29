@@ -44,7 +44,12 @@ export function useFetch<T>(url: string | null) {
 
   // The previous URL's result stays in state until the new one arrives.
   const current = result?.url === url ? result : null
-  return { data: current?.data ?? null, error: current?.error ?? null }
+  return {
+    data: current?.data ?? null,
+    error: current?.error ?? null,
+    /** Settled, for endpoints that can answer null. */
+    loaded: current !== null,
+  }
 }
 
 /**

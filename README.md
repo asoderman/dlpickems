@@ -27,6 +27,22 @@ The backend also serves the built frontend at http://localhost:8000, so the
 app is reachable from a single URL (the Vite dev server on 5173 is for
 hot-reload during development).
 
+## Accounts
+
+People sign in through Steam; no API key is needed. Reading is public, drafting
+needs an account, and everything else needs an admin. Make the first admin with:
+
+```sh
+uv run python scripts/add_admin.py <17-digit steam id or profile URL>
+```
+
+Admins can add others under **Admins** on the admin page, by Steam ID.
+
+Set `PUBLIC_URL` to the address people open the site at (default
+`http://localhost:8000`). Steam sends them back there, so signing in from the Vite
+dev server ends up on port 8000. With an `https://` address, cookies are only sent
+over HTTPS.
+
 ## Run pieces separately
 
 ```sh

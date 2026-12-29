@@ -11,11 +11,13 @@ so the drafted player keeps whatever items they were offered.
 """
 
 import random
+import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import count
 
 from sqlalchemy import Select, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
@@ -38,7 +40,6 @@ MAX_ITEMS_PER_OFFER = 2
 # How many of a player's latest matches are shown when drafting them.
 RECENT_MATCHES = 3
 
-DEFAULT_USERNAME = "draft_user"  # TEMP until auth
 DEFAULT_TEAM_NAME = "My Team"
 
 _offer_ids = count(1)
@@ -76,6 +77,11 @@ class OfferStore:
 
     def __init__(self) -> None:
         self._offers: dict[int, Offer] = {}
+        self._locks: dict[int, threading.Lock] = {}
+
+    def lock(self, user_id: int) -> threading.Lock:
+        """Held while a user's offer is created or accepted, so once at a time."""
+        return self._locks.setdefault(user_id, threading.Lock())
 
     def get_active(self, user_id: int) -> Offer | None:
         offer = self._offers.get(user_id)
@@ -93,27 +99,28 @@ class OfferStore:
 offer_store = OfferStore()
 
 
-def get_or_create_default_user(db: Session) -> User:
-    user = db.scalar(select(User).where(User.username == DEFAULT_USERNAME))
-    if user is None:
-        user = User(username=DEFAULT_USERNAME)
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-    return user
+def _default_team(db: Session, user_id: int) -> UserTeam | None:
+    return db.scalar(
+        select(UserTeam).where(
+            UserTeam.user_id == user_id, UserTeam.name == DEFAULT_TEAM_NAME
+        )
+    )
 
 
 def get_or_create_default_team(db: Session, user: User) -> UserTeam:
-    team = db.scalar(
-        select(UserTeam).where(
-            UserTeam.user_id == user.id, UserTeam.name == DEFAULT_TEAM_NAME
-        )
-    )
+    user_id = user.id
+    team = _default_team(db, user_id)
     if team is None:
-        team = UserTeam(name=DEFAULT_TEAM_NAME, user_id=user.id)
+        team = UserTeam(name=DEFAULT_TEAM_NAME, user_id=user_id)
         db.add(team)
-        db.commit()
-        db.refresh(team)
+        try:
+            db.commit()
+        except IntegrityError:
+            # Another request of the same user created it first.
+            db.rollback()
+            team = _default_team(db, user_id)
+            if team is None:
+                raise
     return team
 
 
@@ -168,10 +175,11 @@ def create_offer(db: Session, user_id: int) -> Offer:
 
 def get_active_offer(db: Session, user_id: int) -> Offer:
     """Return the user's current active offer, creating one if none exists."""
-    offer = offer_store.get_active(user_id)
-    if offer is None:
-        offer = create_offer(db, user_id)
-    return offer
+    with offer_store.lock(user_id):
+        offer = offer_store.get_active(user_id)
+        if offer is None:
+            offer = create_offer(db, user_id)
+        return offer
 
 
 def accept_offer(db: Session, user_id: int, offer_id: int, player_id: int) -> Offer:
@@ -181,6 +189,13 @@ def accept_offer(db: Session, user_id: int, offer_id: int, player_id: int) -> Of
     they were offered, the current offer is consumed, and a fresh offer is
     generated.
     """
+    # Otherwise simultaneous requests could each take a player from one offer,
+    # or both take the last place on the team.
+    with offer_store.lock(user_id):
+        return _accept_offer(db, user_id, offer_id, player_id)
+
+
+def _accept_offer(db: Session, user_id: int, offer_id: int, player_id: int) -> Offer:
     offer = offer_store.get_active(user_id)
     if offer is None or offer.id != offer_id:
         raise DraftOfferError("Offer not found or no longer active")

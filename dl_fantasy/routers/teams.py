@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Team, TeamDetails
+from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.services import deletion, match_history
 
 router = APIRouter(prefix="/teams", tags=["teams"])
@@ -15,7 +16,12 @@ router = APIRouter(prefix="/teams", tags=["teams"])
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-@router.post("", response_model=schemas.Team, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=schemas.Team,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[AdminOnly],
+)
 def create_team(payload: schemas.TeamCreate, db: DbSession) -> Team:
     if db.scalar(select(Team).where(Team.name == payload.name)) is not None:
         raise HTTPException(
@@ -36,7 +42,7 @@ def create_team(payload: schemas.TeamCreate, db: DbSession) -> Team:
     return team
 
 
-@router.patch("/{team_id}", response_model=schemas.Team)
+@router.patch("/{team_id}", response_model=schemas.Team, dependencies=[AdminOnly])
 def update_team(team_id: int, payload: schemas.TeamPatch, db: DbSession) -> Team:
     team = db.scalar(
         select(Team).where(Team.id == team_id).options(selectinload(Team.players))
@@ -102,7 +108,9 @@ def get_team_details(team_id: int, db: DbSession) -> TeamDetails:
     return db.get(TeamDetails, team_id) or TeamDetails(team_id=team_id)
 
 
-@router.patch("/{team_id}/details", response_model=schemas.TeamDetails)
+@router.patch(
+    "/{team_id}/details", response_model=schemas.TeamDetails, dependencies=[AdminOnly]
+)
 def set_team_details(
     team_id: int, payload: schemas.TeamDetails, db: DbSession
 ) -> TeamDetails:
@@ -121,7 +129,9 @@ def set_team_details(
     return details
 
 
-@router.delete("/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{team_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
+)
 def delete_team(team_id: int, db: DbSession) -> None:
     team = db.get(Team, team_id)
     if team is None:

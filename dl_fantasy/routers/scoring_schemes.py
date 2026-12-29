@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import DEFAULT_SCHEME_POINTS, ScoringScheme, Stat
+from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.routers._checks import ensure_unique_name
 
 router = APIRouter(prefix="/scoring-schemes", tags=["scoring-schemes"])
@@ -45,7 +46,10 @@ def _unset_default(db: Session, keep_id: int | None = None) -> None:
 
 
 @router.post(
-    "", response_model=schemas.ScoringSchemeSummary, status_code=status.HTTP_201_CREATED
+    "",
+    response_model=schemas.ScoringSchemeSummary,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[AdminOnly],
 )
 def create_scheme(
     payload: schemas.ScoringSchemeCreate, db: DbSession
@@ -84,7 +88,11 @@ def get_scheme(scheme_id: int, db: DbSession) -> schemas.ScoringSchemeSummary:
     return _to_scheme_response(scheme)
 
 
-@router.patch("/{scheme_id}", response_model=schemas.ScoringSchemeSummary)
+@router.patch(
+    "/{scheme_id}",
+    response_model=schemas.ScoringSchemeSummary,
+    dependencies=[AdminOnly],
+)
 def update_scheme(
     scheme_id: int, payload: schemas.ScoringSchemePatch, db: DbSession
 ) -> schemas.ScoringSchemeSummary:
@@ -117,7 +125,9 @@ def update_scheme(
     return _to_scheme_response(scheme)
 
 
-@router.delete("/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
+)
 def delete_scheme(scheme_id: int, db: DbSession) -> None:
     scheme = db.get(ScoringScheme, scheme_id)
     if scheme is None:
