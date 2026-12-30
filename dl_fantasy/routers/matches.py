@@ -88,6 +88,8 @@ def _to_match_response(match: Match) -> schemas.Match:
         team2_id=match.team2_id,
         team1_name=match.team1.name,
         team2_name=match.team2.name,
+        team1_logo_url=match.team1.logo_url,
+        team2_logo_url=match.team2.logo_url,
         tournament_id=match.tournament_id,
         tournament_name=None if match.tournament is None else match.tournament.name,
         winner=match.winner,

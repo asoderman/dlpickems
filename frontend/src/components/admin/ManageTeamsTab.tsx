@@ -7,6 +7,7 @@ import type {
   TeamDetailsRow,
   TeamSummary,
 } from '../../types'
+import { TeamLogo } from '../TeamLogo'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { AdminToast } from './AdminToast'
@@ -15,6 +16,7 @@ import { DataTable, type DataTableColumn } from './DataTable'
 import { DeleteButton } from './DeleteButton'
 import { InlineEdit } from './InlineEdit'
 import { InlineSelect } from './InlineSelect'
+import { LogoUpload } from './LogoUpload'
 import { matchesRegion, REGION_OPTIONS } from './regions'
 import { RegionFilter } from './RegionFilter'
 import { send } from './request'
@@ -24,7 +26,7 @@ type TeamRow = TeamSummary & TeamDetails & { roster: Player[]; linked: number }
 
 /**
  * Admin tab for teams: edit names, regions and Deadfrag pages in place, and
- * open a row for its roster.
+ * open a row for its logo and roster.
  */
 export function ManageTeamsTab() {
   const teams = useListFetch<TeamSummary[]>('/teams')
@@ -75,17 +77,23 @@ export function ManageTeamsTab() {
       value: (team) => team.name,
       searchable: true,
       render: (team) => (
-        <InlineEdit
-          label={`Name of ${team.name}`}
-          value={team.name}
-          maxLength={32}
-          onCommit={(name) =>
-            run(async () => {
-              await send('PATCH', `/teams/${team.id}`, { name })
-              await teams.reload()
-            }, `Saved ${name}`)
-          }
-        />
+        <span className="admin-logo">
+          {/* Kept when empty, so that the names line up. */}
+          <span className="admin-logo__image">
+            <TeamLogo url={team.logo_url} className="admin-logo__image" />
+          </span>
+          <InlineEdit
+            label={`Name of ${team.name}`}
+            value={team.name}
+            maxLength={32}
+            onCommit={(name) =>
+              run(async () => {
+                await send('PATCH', `/teams/${team.id}`, { name })
+                await teams.reload()
+              }, `Saved ${name}`)
+            }
+          />
+        </span>
       ),
     },
     {
@@ -185,7 +193,7 @@ export function ManageTeamsTab() {
     <section>
       <h2>Teams</h2>
       <p className="admin-hint">
-        Click a cell to edit it, or open a row for its roster. Night Shift matches are
+        Click a cell to edit it, or open a row for its logo and roster. Night Shift matches are
         found through linked Steam accounts, so each team needs a few.
       </p>
 
@@ -216,6 +224,26 @@ export function ManageTeamsTab() {
         onOpen={setOpenId}
         renderDetail={(team) => (
           <div>
+            <h3>Logo</h3>
+            <p className="admin-hint">
+              PNG, JPEG or WebP, at most 1 MB. Square ones with a see-through background
+              look best.
+            </p>
+            <LogoUpload
+              team={team}
+              onUpload={(file) =>
+                void run(async () => {
+                  await send('PUT', `/teams/${team.id}/logo`, file)
+                  await teams.reload()
+                }, `Saved the logo of ${team.name}`)
+              }
+              onRemove={() =>
+                void run(async () => {
+                  await send('DELETE', `/teams/${team.id}/logo`)
+                  await teams.reload()
+                }, `Removed the logo of ${team.name}`)
+              }
+            />
             <h3>Roster</h3>
             {team.roster.length === 0 && (
               <p className="admin-hint">No players assigned yet.</p>

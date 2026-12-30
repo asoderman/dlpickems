@@ -285,6 +285,14 @@ body:has(.site-page) {
   border-color: rgb(255 239 215 / 0.45);
 }
 
+/* The avatars' size, but never cropped. */
+.card__logo {
+  flex: none;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  object-fit: contain;
+}
+
 .card__text {
   display: grid;
   min-width: 0;

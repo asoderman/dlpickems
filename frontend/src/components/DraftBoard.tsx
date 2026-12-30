@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { MAX_TEAM_SIZE } from '../constants'
-import type { Draft, DraftInfo, ScoringScheme } from '../types'
+import type { Draft, DraftInfo, ScoringScheme, TeamSummary } from '../types'
 import { DraftedPlayers } from './DraftedPlayers'
 import { DraftPicker, type Leaving } from './DraftPicker'
 import { HeroTags } from './HeroTags'
@@ -21,8 +21,8 @@ type DraftBoardProps = {
   onChange: (draft: Draft) => void
   /** Called with the reason when a change was refused. */
   onError: (message: string) => void
-  /** Real-world team name by id. */
-  teamNames: Map<number, string>
+  /** Real-world teams by id. */
+  teams: Map<number, TeamSummary>
   scheme: ScoringScheme | null
   aside: ReactNode
   error: string | null
@@ -44,7 +44,7 @@ export function DraftBoard({
   actions,
   onChange,
   onError,
-  teamNames,
+  teams,
   scheme,
   aside,
   error,
@@ -74,8 +74,8 @@ export function DraftBoard({
     }
   }
 
-  const teamNameOf = (player: { team_id: number | null }) =>
-    player.team_id === null ? undefined : teamNames.get(player.team_id)
+  const teamOf = (player: { team_id: number | null }) =>
+    player.team_id === null ? undefined : teams.get(player.team_id)
   const lastReroll = draft.souls - info.reroll_cost < info.reroll_cost
 
   return (
@@ -86,7 +86,7 @@ export function DraftBoard({
       totalChoices={MAX_TEAM_SIZE}
       souls={draft.souls}
       leaving={leaving}
-      playerTeamName={teamNameOf}
+      playerTeam={teamOf}
       scheme={scheme}
       onSelect={(player) =>
         void run(
@@ -146,7 +146,7 @@ export function DraftBoard({
         <DraftedPlayers
           name={draft.team?.name ?? ''}
           players={players}
-          teamName={teamNameOf}
+          playerTeam={teamOf}
           scheme={scheme}
           onSell={(player) => void run(() => actions.sell(player.slot_id))}
         />

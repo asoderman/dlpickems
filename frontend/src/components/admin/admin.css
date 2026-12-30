@@ -580,6 +580,19 @@ body:has(.admin) {
   overflow-wrap: anywhere;
 }
 
+.admin-logo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.admin-logo__image {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  object-fit: contain;
+}
+
 /* Review */
 
 .admin-step {

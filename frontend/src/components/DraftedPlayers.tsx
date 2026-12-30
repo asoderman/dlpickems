@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MAX_TEAM_SIZE } from '../constants'
-import type { DraftedPlayer, Item, ScoringScheme } from '../types'
+import type { DraftedPlayer, Item, ScoringScheme, TeamSummary } from '../types'
 import { ItemBadges } from './ItemBadges'
 import { ItemIcon } from './ItemIcon'
 import { ItemTooltip } from './ItemTooltip'
@@ -35,8 +35,8 @@ type DraftedPlayersProps = {
   name: string
   /** In the order they were drafted. */
   players: DraftedPlayer[]
-  /** Real-world team name for a player, shown in their tooltip. */
-  teamName: (player: DraftedPlayer) => string | undefined
+  /** Real-world team of a player, shown in their tooltip. */
+  playerTeam: (player: DraftedPlayer) => TeamSummary | undefined
   /** Scheme whose point values the item tooltips show. */
   scheme: ScoringScheme | null
   /** Sells a player; without it the team can't be changed. */
@@ -55,7 +55,7 @@ function refund(player: DraftedPlayer): number {
 export function DraftedPlayers({
   name,
   players,
-  teamName,
+  playerTeam,
   scheme,
   onSell,
 }: DraftedPlayersProps) {
@@ -87,7 +87,7 @@ export function DraftedPlayers({
           <DraftedPlayerSlot
             key={player.slot_id}
             player={player}
-            teamName={teamName(player)}
+            team={playerTeam(player)}
             scheme={scheme}
             showItems={showItems}
             onSell={onSell}
@@ -110,7 +110,7 @@ export function DraftedPlayers({
 
 type DraftedPlayerSlotProps = {
   player: DraftedPlayer
-  teamName: string | undefined
+  team: TeamSummary | undefined
   scheme: ScoringScheme | null
   /** Whether the player's items are drawn over their picture. */
   showItems: boolean
@@ -119,7 +119,7 @@ type DraftedPlayerSlotProps = {
 
 function DraftedPlayerSlot({
   player,
-  teamName,
+  team,
   scheme,
   showItems,
   onSell,
@@ -166,7 +166,7 @@ function DraftedPlayerSlot({
       )}
       <PlayerTooltip
         player={player}
-        teamName={teamName}
+        team={team}
         className="drafted-players__tooltip"
       >
         <ItemBadges

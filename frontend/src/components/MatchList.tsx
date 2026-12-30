@@ -3,6 +3,7 @@ import { formatDateTime, formatDuration } from '../format'
 import { wonBy } from '../record'
 import type { MatchSummary } from '../types'
 import { ResultBadge } from './ResultBadge'
+import { TeamLogo } from './TeamLogo'
 
 type MatchListProps = {
   matches: MatchSummary[]
@@ -18,9 +19,17 @@ export function MatchList({ matches, teamId }: MatchListProps) {
         <li key={match.id}>
           <Link to={`/matches/${match.id}`} className="match-list__row">
             <span className="match-list__teams">
-              <TeamName name={match.team1_name} won={match.winner === 1} />
+              <TeamName
+                name={match.team1_name}
+                logoUrl={match.team1_logo_url}
+                won={match.winner === 1}
+              />
               <span className="match-list__vs">vs</span>
-              <TeamName name={match.team2_name} won={match.winner === 2} />
+              <TeamName
+                name={match.team2_name}
+                logoUrl={match.team2_logo_url}
+                won={match.winner === 2}
+              />
             </span>
             {teamId !== undefined && <ResultBadge won={wonBy(match, teamId)} />}
             <span className="match-list__meta">
@@ -34,9 +43,12 @@ export function MatchList({ matches, teamId }: MatchListProps) {
   )
 }
 
-function TeamName({ name, won }: { name: string; won: boolean }) {
+type TeamNameProps = { name: string; logoUrl: string | null; won: boolean }
+
+function TeamName({ name, logoUrl, won }: TeamNameProps) {
   return (
     <span className="match-list__team" data-won={won}>
+      <TeamLogo url={logoUrl} />
       {name}
       {won && <span className="visually-hidden"> (won)</span>}
     </span>

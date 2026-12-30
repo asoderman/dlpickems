@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
+import { Placeholder } from '../components/Placeholder'
 import { SitePage } from '../components/SitePage'
+import { TeamLogo } from '../components/TeamLogo'
 import { useFetch } from '../hooks/useFetch'
 import type { Player, TeamDetailsRow, TeamSummary } from '../types'
 
@@ -29,6 +31,11 @@ export function TeamsPage() {
           .map((team) => (
             <li key={team.id}>
               <Link to={`/teams/${team.id}`} className="card">
+                {team.logo_url === null ? (
+                  <Placeholder text={team.name} className="avatar" />
+                ) : (
+                  <TeamLogo url={team.logo_url} className="card__logo" />
+                )}
                 <span className="card__text">
                   <strong>{team.name}</strong>
                   <small>{describe(team.id)}</small>

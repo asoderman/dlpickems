@@ -6,6 +6,8 @@ export type PlayerSummary = {
 export type TeamSummary = {
   id: number
   name: string
+  /** Null without a logo. */
+  logo_url: string | null
 }
 
 export type Player = {
@@ -210,6 +212,8 @@ export type DraftSettings = {
 export type Team = {
   id: number
   name: string
+  /** Null without a logo. */
+  logo_url: string | null
   players: PlayerSummary[]
 }
 
@@ -290,6 +294,8 @@ export type Match = {
   team2_id: number
   team1_name: string
   team2_name: string
+  team1_logo_url: string | null
+  team2_logo_url: string | null
   tournament_id: number | null
   tournament_name: string | null
   /** As in MatchSummary. */
@@ -307,6 +313,8 @@ export type MatchSummary = {
   team2_id: number
   team1_name: string
   team2_name: string
+  team1_logo_url: string | null
+  team2_logo_url: string | null
   tournament_id: number | null
   tournament_name: string | null
   /** Which of team1 and team2 won. Both are null when the result is unknown. */

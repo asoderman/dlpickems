@@ -3,6 +3,7 @@ import { formatDate, formatNumber } from '../format'
 import type { PlayerMatch } from '../types'
 import { HeroIcon } from './HeroIcon'
 import { ResultBadge } from './ResultBadge'
+import { TeamLogo } from './TeamLogo'
 import { StatsTable, type StatsColumn } from './StatsTable'
 
 const COLUMNS: StatsColumn<PlayerMatch>[] = [
@@ -20,7 +21,15 @@ const COLUMNS: StatsColumn<PlayerMatch>[] = [
       <HeroIcon heroId={match.hero_id} name={match.hero} className="hero-icon" />
     ),
   },
-  { header: 'Opponent', render: (match) => match.opponent?.name ?? 'Unknown' },
+  {
+    header: 'Opponent',
+    render: (match) => (
+      <>
+        <TeamLogo url={match.opponent?.logo_url} />
+        {match.opponent?.name ?? 'Unknown'}
+      </>
+    ),
+  },
   { header: 'Result', render: (match) => <ResultBadge won={match.won} /> },
   {
     header: 'K / D / A',

@@ -27,6 +27,7 @@ The data layer of the application.
 - **RosterChange** (`tracking.py`) — a dated move between Teams, so matches from
   before a move keep their original Teams.
 - **TeamDetails** (`tracking.py`) — a Team's region and Deadfrag link.
+- **TeamLogo** (`team.py`) — a Team's uploaded logo, image included.
 - **EventSchedule** / **TournamentEvent** (`tracking.py`) — a region's weekly slot,
   and the time window of one Tournament.
 - **MatchCandidate** (`tracking.py`) — a private lobby found by the sync. Most are

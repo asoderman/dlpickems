@@ -1,7 +1,7 @@
 import { apiFetch } from '../../api'
 import { readError, type AdminStatus } from './error'
 
-/** Send JSON and return the parsed body, or throw an Error with the API's message. */
+/** Send JSON, or a file as it is, and return the parsed body, or throw an Error with the API's message. */
 export async function send<T>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   url: string,
@@ -9,8 +9,12 @@ export async function send<T>(
 ): Promise<T> {
   const response = await apiFetch(url, {
     method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    ...(body instanceof File
+      ? { body }
+      : {
+          headers: { 'Content-Type': 'application/json' },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
   })
   if (!response.ok) {
     throw new Error(await readError(response))

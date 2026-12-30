@@ -4,6 +4,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar'
 import { PlayerMatchTable } from '../components/PlayerMatchTable'
 import { SitePage } from '../components/SitePage'
 import { StatTiles } from '../components/StatTiles'
+import { TeamLogo } from '../components/TeamLogo'
 import { formatNumber } from '../format'
 import { useFetch } from '../hooks/useFetch'
 import { formatRecord } from '../record'
@@ -68,7 +69,10 @@ export function PlayerPage() {
           <h1>{player.name}</h1>
           <p className="site-page__subtitle">
             {teamId !== null ? (
-              <Link to={`/teams/${teamId}`}>{team.data?.name ?? '…'}</Link>
+              <Link to={`/teams/${teamId}`}>
+                <TeamLogo url={team.data?.logo_url} />
+                {team.data?.name ?? '…'}
+              </Link>
             ) : (
               'Free Agent'
             )}

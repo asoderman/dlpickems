@@ -209,6 +209,7 @@ class TeamSummary(BaseModel):
 
     id: int
     name: str
+    logo_url: str | None = None
 
 
 class Team(BaseModel):
@@ -216,6 +217,7 @@ class Team(BaseModel):
 
     id: int
     name: str
+    logo_url: str | None = None
     players: list[PlayerSummary] = Field(default_factory=list)
 
 
@@ -502,6 +504,8 @@ class MatchSummary(BaseModel):
     team2_id: int
     team1_name: str
     team2_name: str
+    team1_logo_url: str | None = None
+    team2_logo_url: str | None = None
     tournament_id: int | None
     tournament_name: str | None
     # Which of team1 and team2 won. Both are null when the result is unknown.
@@ -524,6 +528,8 @@ class MatchSummary(BaseModel):
             team2_id=match.team2_id,
             team1_name=match.team1.name,
             team2_name=match.team2.name,
+            team1_logo_url=match.team1.logo_url,
+            team2_logo_url=match.team2.logo_url,
             tournament_id=match.tournament_id,
             tournament_name=(
                 None if match.tournament is None else match.tournament.name
@@ -542,6 +548,8 @@ class Match(BaseModel):
     team2_id: int
     team1_name: str
     team2_name: str
+    team1_logo_url: str | None = None
+    team2_logo_url: str | None = None
     tournament_id: int | None
     tournament_name: str | None
     # As in MatchSummary.

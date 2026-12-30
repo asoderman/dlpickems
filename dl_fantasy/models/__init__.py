@@ -14,7 +14,7 @@ from dl_fantasy.models.scoring import (
     UserScore,
 )
 from dl_fantasy.models.session import UserSession
-from dl_fantasy.models.team import Team
+from dl_fantasy.models.team import Team, TeamLogo
 from dl_fantasy.models.tournament import Region, Tournament
 from dl_fantasy.models.tracking import (
     CandidateRejection,
@@ -62,6 +62,7 @@ __all__ = [
     "SyncRun",
     "Team",
     "TeamDetails",
+    "TeamLogo",
     "Tournament",
     "TournamentEvent",
     "TournamentTeam",

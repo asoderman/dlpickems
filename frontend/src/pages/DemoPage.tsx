@@ -127,8 +127,8 @@ function fetchFill(week: string, players: DraftedPlayer[]) {
 function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const teamNames = useMemo(
-    () => new Map(teams.map((team) => [team.id, team.name])),
+  const teamsById = useMemo(
+    () => new Map(teams.map((team) => [team.id, team])),
     [teams],
   )
   const cost = info.reroll_cost
@@ -237,7 +237,7 @@ function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
           setDraft(changed)
         }}
         onError={setError}
-        teamNames={teamNames}
+        teams={teamsById}
         scheme={scheme}
         error={error}
         aside={

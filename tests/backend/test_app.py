@@ -60,7 +60,11 @@ def test_list_teams_has_no_players(admin_client: TestClient):
     response = admin_client.get("/api/teams")
 
     assert response.status_code == 200
-    assert response.json()[0] == {"id": 1, "name": "Buff Enjoyers"}
+    assert response.json()[0] == {
+        "id": 1,
+        "name": "Buff Enjoyers",
+        "logo_url": None,
+    }
 
 
 def test_list_team_details(admin_client: TestClient):

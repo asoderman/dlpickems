@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PlayerAvatar } from '../components/PlayerAvatar'
 import { SitePage } from '../components/SitePage'
+import { TeamLogo } from '../components/TeamLogo'
 import { useFetch } from '../hooks/useFetch'
 import type { Player, TeamSummary } from '../types'
 
@@ -13,7 +14,7 @@ export function PlayersPage() {
   const [search, setSearch] = useState('')
   const [team, setTeam] = useState('')
 
-  const teamNames = new Map((teams.data ?? []).map(({ id, name }) => [id, name]))
+  const teamsById = new Map((teams.data ?? []).map((row) => [row.id, row]))
   const query = search.trim().toLowerCase()
   const shown = (players.data ?? [])
     .filter(
@@ -64,9 +65,14 @@ export function PlayersPage() {
                 <span className="card__text">
                   <strong>{player.name}</strong>
                   <small>
-                    {player.team_id !== null
-                      ? teamNames.get(player.team_id)
-                      : 'Free Agent'}
+                    {player.team_id !== null ? (
+                      <>
+                        <TeamLogo url={teamsById.get(player.team_id)?.logo_url} />
+                        {teamsById.get(player.team_id)?.name}
+                      </>
+                    ) : (
+                      'Free Agent'
+                    )}
                   </small>
                 </span>
               </Link>

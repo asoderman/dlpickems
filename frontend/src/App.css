@@ -83,3 +83,14 @@ main {
   align-items: center;
   gap: 0.25rem;
 }
+
+/* As tall as the text it is next to, whatever the logo's shape. */
+.team-logo {
+  display: inline-block;
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+  margin-right: 0.4em;
+  object-fit: contain;
+  vertical-align: middle;
+}

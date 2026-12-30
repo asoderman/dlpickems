@@ -98,8 +98,8 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
   const [changed, setChanged] = useState<Draft | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
   const teams = useListFetch<TeamSummary[]>('/teams')
-  const teamNames = useMemo(
-    () => new Map((teams.data ?? []).map((team) => [team.id, team.name])),
+  const teamsById = useMemo(
+    () => new Map((teams.data ?? []).map((team) => [team.id, team])),
     [teams.data],
   )
   const draft = changed ?? saved.data
@@ -148,7 +148,7 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
           actions={actions}
           onChange={onChange}
           onError={onError}
-          teamNames={teamNames}
+          teams={teamsById}
           scheme={scheme}
           error={refused}
           aside={
@@ -179,8 +179,8 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
               <DraftedPlayers
                 name={draft.team.name}
                 players={players}
-                teamName={(player) =>
-                  player.team_id === null ? undefined : teamNames.get(player.team_id)
+                playerTeam={(player) =>
+                  player.team_id === null ? undefined : teamsById.get(player.team_id)
                 }
                 scheme={scheme}
               />

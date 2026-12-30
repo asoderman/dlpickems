@@ -2,6 +2,7 @@ import { useParams } from 'react-router-dom'
 import { MatchList } from '../components/MatchList'
 import { PlayerCard } from '../components/PlayerCard'
 import { SitePage } from '../components/SitePage'
+import { TeamLogo } from '../components/TeamLogo'
 import { useFetch } from '../hooks/useFetch'
 import { formatRecord, wonBy } from '../record'
 import type { MatchSummary, Team, TeamDetails } from '../types'
@@ -24,7 +25,10 @@ export function TeamPage() {
   const record = formatRecord(matches.map((match) => wonBy(match, team.id)))
   return (
     <SitePage>
-      <h1>{team.name}</h1>
+      <h1>
+        <TeamLogo url={team.logo_url} />
+        {team.name}
+      </h1>
       <p className="site-page__subtitle">
         {[details.data.region, `Win – Loss: ${record}`].filter(Boolean).join(' · ')}
       </p>

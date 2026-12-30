@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { DraftedPlayer, DraftPlayer } from '../types'
+import type { DraftedPlayer, DraftPlayer, TeamSummary } from '../types'
 import { ItemIcon } from './ItemIcon'
 import { Souls } from './Souls'
+import { TeamLogo } from './TeamLogo'
 import './PlayerTooltip.css'
 
 type PlayerTooltipProps = {
   player: DraftedPlayer | DraftPlayer
-  /** Real-world team name; only used when the player has a team. */
-  teamName: string | undefined
+  /** Real-world team; only used when the player has one. */
+  team: TeamSummary | undefined
   /** Positions the tooltip and decides when it is visible. */
   className: string
   /** What the price is made up of. */
@@ -21,7 +22,7 @@ type PlayerTooltipProps = {
 /** A player's name, team and price, with room for more below. */
 export function PlayerTooltip({
   player,
-  teamName,
+  team,
   className,
   priceParts = [],
   affordable = true,
@@ -44,7 +45,10 @@ export function PlayerTooltip({
             <span>The items are on the house!</span>
         </p>
       ) : player.team_id !== null ? (
-        <Link to={`/teams/${player.team_id}`}>{teamName ?? 'Unknown Team'}</Link>
+        <Link to={`/teams/${player.team_id}`}>
+          <TeamLogo url={team?.logo_url} />
+          {team?.name ?? 'Unknown Team'}
+        </Link>
       ) : (
         <span>Free Agent</span>
       )}

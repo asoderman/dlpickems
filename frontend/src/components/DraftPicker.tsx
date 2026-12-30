@@ -6,7 +6,7 @@ import { ItemTooltip } from './ItemTooltip'
 import { PlayerAvatar } from './PlayerAvatar'
 import { PlayerTooltip } from './PlayerTooltip'
 import { Souls } from './Souls'
-import type { DraftPlayer, Item, RecentMatch, ScoringScheme } from '../types'
+import type { DraftPlayer, Item, RecentMatch, ScoringScheme, TeamSummary } from '../types'
 import './DraftPicker.css'
 
 /** In-game item category colours used for the selection medallions. */
@@ -58,8 +58,8 @@ type DraftPickerProps = {
   onSelect: (player: DraftPlayer) => void
   /** The button in the middle. */
   center: ReactNode
-  /** Real-world team name for a player, shown in the hover tooltip. */
-  playerTeamName?: (player: DraftPlayer) => string | undefined
+  /** Real-world team of a player, shown in the hover tooltip. */
+  playerTeam?: (player: DraftPlayer) => TeamSummary | undefined
   /** Scheme whose point values the item tooltips show. */
   scheme?: ScoringScheme | null
   /**
@@ -82,7 +82,7 @@ export function DraftPicker({
   leaving,
   onSelect,
   center,
-  playerTeamName,
+  playerTeam,
   scheme = null,
   header,
   aside,
@@ -120,7 +120,7 @@ export function DraftPicker({
             index={index}
             color={medallionColor(offerId, player.choice)}
             tooltipSide={ITEM_TOOLTIP_SIDES[index]}
-            teamName={playerTeamName?.(player)}
+            team={playerTeam?.(player)}
             scheme={scheme}
             affordable={player.price <= souls}
             state={
@@ -150,7 +150,7 @@ type SelectionMedallionProps = {
   index: number
   color: MedallionColor
   tooltipSide: TooltipSide
-  teamName: string | undefined
+  team: TeamSummary | undefined
   scheme: ScoringScheme | null
   affordable: boolean
   state: 'offered' | 'picked' | 'dismissed'
@@ -162,7 +162,7 @@ function SelectionMedallion({
   index,
   color,
   tooltipSide,
-  teamName,
+  team,
   scheme,
   affordable,
   state,
@@ -216,7 +216,7 @@ function SelectionMedallion({
       ) : (
         <PlayerTooltip
           player={player}
-          teamName={teamName}
+          team={team}
           className="medallion__tooltip"
           priceParts={player.price_parts}
           affordable={affordable}
