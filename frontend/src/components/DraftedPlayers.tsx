@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MAX_TEAM_SIZE } from '../constants'
-import type { DraftedPlayer, Item, ScoringScheme, TeamSummary } from '../types'
+import type { DraftedPlayer, Item, ScoringScheme, TeamWithRegion } from '../types'
 import { ItemBadges } from './ItemBadges'
 import { ItemIcon } from './ItemIcon'
 import { ItemTooltip } from './ItemTooltip'
@@ -36,7 +36,7 @@ type DraftedPlayersProps = {
   /** In the order they were drafted. */
   players: DraftedPlayer[]
   /** Real-world team of a player, shown in their tooltip. */
-  playerTeam: (player: DraftedPlayer) => TeamSummary | undefined
+  playerTeam: (player: DraftedPlayer) => TeamWithRegion | undefined
   /** Scheme whose point values the item tooltips show. */
   scheme: ScoringScheme | null
   /** Sells a player; without it the team can't be changed. */
@@ -110,7 +110,7 @@ export function DraftedPlayers({
 
 type DraftedPlayerSlotProps = {
   player: DraftedPlayer
-  team: TeamSummary | undefined
+  team: TeamWithRegion | undefined
   scheme: ScoringScheme | null
   /** Whether the player's items are drawn over their picture. */
   showItems: boolean

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { MAX_TEAM_SIZE } from '../constants'
-import type { Draft, DraftInfo, ScoringScheme, TeamSummary } from '../types'
+import type { Draft, DraftInfo, ScoringScheme, TeamWithRegion } from '../types'
 import { DraftedPlayers } from './DraftedPlayers'
 import { DraftPicker, type Leaving } from './DraftPicker'
 import { HeroTags } from './HeroTags'
@@ -22,7 +22,7 @@ type DraftBoardProps = {
   /** Called with the reason when a change was refused. */
   onError: (message: string) => void
   /** Real-world teams by id. */
-  teams: Map<number, TeamSummary>
+  teams: Map<number, TeamWithRegion>
   scheme: ScoringScheme | null
   aside: ReactNode
   error: string | null

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { DraftBoard, DraftHeader, type DraftActions } from '../components/DraftBoard'
 import { RulesButton } from '../components/Rules'
 import { SignInPrompt } from '../components/SignIn'
@@ -9,6 +9,7 @@ import { MAX_TEAM_SIZE } from '../constants'
 import { formatNumber } from '../format'
 import { useFetch } from '../hooks/useFetch'
 import { useSession } from '../hooks/useSession'
+import { useTeamsById } from '../hooks/useTeamsById'
 import type {
   DemoWeek,
   Draft,
@@ -16,14 +17,14 @@ import type {
   DraftInfo,
   DraftPlayer,
   ScoringScheme,
-  TeamSummary,
+  TeamWithRegion,
   TestScoreResult,
 } from '../types'
 
 /** A draft for a week that was already played. It only lives in this page. */
 export function DemoPage() {
   const info = useFetch<DraftInfo>('/draft/info')
-  const teams = useFetch<TeamSummary[]>('/teams')
+  const teams = useTeamsById()
   const schemes = useFetch<ScoringScheme[]>('/scoring-schemes')
   // Null for the latest. Another `round` starts the demo over.
   const [chosen, setChosen] = useState<string | null>(null)
@@ -65,7 +66,8 @@ export function DemoPage() {
 type DemoDraftProps = {
   info: DraftInfo
   week: DemoWeek
-  teams: TeamSummary[]
+  /** Real-world teams by id. */
+  teams: Map<number, TeamWithRegion>
   scheme: ScoringScheme | null
   /** Start over, drafting for this week. */
   onRestart: (week: DemoWeek) => void
@@ -127,10 +129,6 @@ function fetchFill(week: string, players: DraftedPlayer[]) {
 function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const teamsById = useMemo(
-    () => new Map(teams.map((team) => [team.id, team])),
-    [teams],
-  )
   const cost = info.reroll_cost
   const { starts_on } = week
 
@@ -237,7 +235,7 @@ function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
           setDraft(changed)
         }}
         onError={setError}
-        teams={teamsById}
+        teams={teams}
         scheme={scheme}
         error={error}
         aside={

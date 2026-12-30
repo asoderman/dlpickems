@@ -38,6 +38,8 @@ export type TeamDetails = {
 
 export type TeamDetailsRow = TeamDetails & { team_id: number }
 
+export type TeamWithRegion = TeamSummary & { region: Region | null }
+
 export type TeamPatch = {
   name: string
 }

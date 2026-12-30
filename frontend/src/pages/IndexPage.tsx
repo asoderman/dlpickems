@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import screenshot from '../assets/draft-screenshot.webp'
 import { apiFetch } from '../api'
@@ -13,7 +13,8 @@ import { readError } from '../components/admin/error'
 import { MAX_TEAM_SIZE } from '../constants'
 import { useListFetch } from '../hooks/useFetch'
 import { useSession } from '../hooks/useSession'
-import type { Draft, DraftInfo, ScoringScheme, TeamSummary } from '../types'
+import { useTeamsById } from '../hooks/useTeamsById'
+import type { Draft, DraftInfo, ScoringScheme } from '../types'
 
 export function IndexPage() {
   const { user, loading, error } = useSession()
@@ -97,11 +98,7 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
   // The latest answer to a change; reloading replaces it.
   const [changed, setChanged] = useState<Draft | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
-  const teams = useListFetch<TeamSummary[]>('/teams')
-  const teamsById = useMemo(
-    () => new Map((teams.data ?? []).map((team) => [team.id, team])),
-    [teams.data],
-  )
+  const teams = useTeamsById()
   const draft = changed ?? saved.data
   const reloadDraft = saved.reload
 
@@ -119,6 +116,7 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
     )
   }
 
+  const teamsById = teams.data
   const { week } = info
   const offer_id = draft.offer_id
   const actions: DraftActions = {

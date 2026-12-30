@@ -6,7 +6,7 @@ import { ItemTooltip } from './ItemTooltip'
 import { PlayerAvatar } from './PlayerAvatar'
 import { PlayerTooltip } from './PlayerTooltip'
 import { Souls } from './Souls'
-import type { DraftPlayer, Item, RecentMatch, ScoringScheme, TeamSummary } from '../types'
+import type { DraftPlayer, Item, RecentMatch, ScoringScheme, TeamWithRegion } from '../types'
 import './DraftPicker.css'
 
 /** In-game item category colours used for the selection medallions. */
@@ -59,7 +59,7 @@ type DraftPickerProps = {
   /** The button in the middle. */
   center: ReactNode
   /** Real-world team of a player, shown in the hover tooltip. */
-  playerTeam?: (player: DraftPlayer) => TeamSummary | undefined
+  playerTeam?: (player: DraftPlayer) => TeamWithRegion | undefined
   /** Scheme whose point values the item tooltips show. */
   scheme?: ScoringScheme | null
   /**
@@ -150,7 +150,7 @@ type SelectionMedallionProps = {
   index: number
   color: MedallionColor
   tooltipSide: TooltipSide
-  team: TeamSummary | undefined
+  team: TeamWithRegion | undefined
   scheme: ScoringScheme | null
   affordable: boolean
   state: 'offered' | 'picked' | 'dismissed'

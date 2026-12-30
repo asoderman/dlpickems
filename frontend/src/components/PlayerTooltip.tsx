@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { DraftedPlayer, DraftPlayer, TeamSummary } from '../types'
+import type { DraftedPlayer, DraftPlayer, TeamWithRegion } from '../types'
 import { ItemIcon } from './ItemIcon'
 import { Souls } from './Souls'
 import { TeamLogo } from './TeamLogo'
@@ -9,7 +9,7 @@ import './PlayerTooltip.css'
 type PlayerTooltipProps = {
   player: DraftedPlayer | DraftPlayer
   /** Real-world team; only used when the player has one. */
-  team: TeamSummary | undefined
+  team: TeamWithRegion | undefined
   /** Positions the tooltip and decides when it is visible. */
   className: string
   /** What the price is made up of. */
@@ -28,8 +28,15 @@ export function PlayerTooltip({
   affordable = true,
   children,
 }: PlayerTooltipProps) {
+  const region = team?.region ?? player.qualifier_region
   return (
     <div className={`player-tooltip ${className}`}>
+      {region !== null && (
+        <span className="player-tooltip__region">
+          <span className="visually-hidden">Region: </span>
+          {region}
+        </span>
+      )}
       {player.id === null ? (
         <strong>{player.name}</strong>
       ) : (

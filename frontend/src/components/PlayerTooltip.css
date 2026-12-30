@@ -29,13 +29,31 @@
   text-decoration: underline;
 }
 
+/* Every tooltip is positioned by its owner, so this is its top right corner. */
+.player-tooltip__region {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+/* Keeps a long name clear of the region. */
+.player-tooltip__region + * {
+  padding-right: 3rem;
+}
+
 .player-tooltip__warning {
   color: #ff8a80;
 }
 
 /* What the price is made up of, under it. */
 .price-parts {
-  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0.2rem 0;
   font-size: 0.85rem;
 }
 
