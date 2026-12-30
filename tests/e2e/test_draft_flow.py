@@ -288,10 +288,59 @@ def test_sign_in_draft_and_see_the_score(
     expect(page.locator(".drafted-list__points").first).to_contain_text(
         f"{POINTS_PER_PLAYER:.2f}"
     )
+    expect(page.locator(".stat-tiles")).to_contain_text("1st of 1")
+    # Nobody else to compare with.
+    expect(page.get_by_text("Better than")).to_have_count(0)
+
+    # And finds it again among their results.
+    page.get_by_role("button", name="Menu").click()
+    page.get_by_role("link", name="Previous results").click()
+    expect(page.get_by_role("cell", name="1st of 1")).to_be_visible()
+    page.locator(".stats-table__row-link").click()
+    expect(page.locator(".stat-tiles")).to_contain_text(total)
 
     with database() as db:
         assert db.scalars(select(UserScore.total)).all() == [6 * POINTS_PER_PLAYER]
         assert len(db.scalars(select(UserTeam)).all()) == 1
+
+
+def test_demo_result_is_compared_with_simulated_drafts(
+    site: str, database: sessionmaker[Session], browser: Browser
+):
+    with database() as db:
+        seed.ensure_default_scheme(db)
+        _add_week(db, datetime.now(UTC) - timedelta(days=7), 1)
+        _post_results(db)
+
+    page = _open(browser, f"{site}/demo")
+    for choice in range(1, 7):
+        expect(page.get_by_text(f"Choice {choice} of 6")).to_be_visible()
+        page.locator(".medallion__button").first.click()
+    # Everyone scores the same, and ties count half.
+    expect(
+        page.get_by_role("heading", name="Better than 50% of 500 simulated drafts")
+    ).to_be_visible()
+    expect(page.locator(".drafted-list__points")).to_have_count(6)
+    # So there is nothing to draw a curve of.
+    expect(page.locator(".score-curve")).to_have_count(0)
+
+    # Now that players differ, there is.
+    with database() as db:
+        for stats in db.scalars(select(PlayerMatchStats)):
+            stats.kills = stats.player_id
+        db.commit()
+    page.get_by_role("button", name="Draft again").click()
+    for choice in range(1, 7):
+        expect(page.get_by_text(f"Choice {choice} of 6")).to_be_visible()
+        page.locator(".medallion__button").first.click()
+    curve = page.get_by_role("slider", name="Scores of 500 simulated drafts")
+    expect(curve).to_be_visible()
+    expect(page.locator(".score-curve__own")).to_contain_text("You")
+    curve.press("ArrowRight")
+    expect(page.locator(".score-curve__tooltip")).to_contain_text("Better than")
+
+    page.goto(f"{site}/results")
+    expect(page.get_by_text("Sign in to see how your drafts did.")).to_be_visible()
 
 
 def _sign_in_as_admin(page: Page, site: str, database: sessionmaker[Session]) -> None:

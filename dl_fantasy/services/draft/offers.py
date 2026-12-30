@@ -16,6 +16,9 @@ from dl_fantasy.services import weeks
 from dl_fantasy.services.rosters import TeamHistory
 from dl_fantasy.services.weeks import TEAMS_PER_EVENT, WeekPlan
 
+# What offers are drawn with, unless they have to be repeatable.
+_RANDOM = random.Random()
+
 OFFER_SIZE = 3
 PRICE_PER_GAME = 800
 # Nobody is cheaper, so with fewer souls than this no pick or re-roll is possible.
@@ -65,7 +68,9 @@ def build_pool(db: Session, plan: WeekPlan) -> Pool:
     )
 
 
-def _random_entries(pool: Pool, exclude: set[int], *, repeat: bool) -> list[OfferEntry]:
+def _random_entries(
+    pool: Pool, exclude: set[int], rng: random.Random, *, repeat: bool
+) -> list[OfferEntry]:
     """Everyone who could be drafted, shuffled and without items.
 
     ``repeat`` allows several qualifying players of the same region.
@@ -88,13 +93,13 @@ def _random_entries(pool: Pool, exclude: set[int], *, repeat: bool) -> list[Offe
                 qualifier_id=qualifier_id,
                 known_team_ids=teams,
                 price=MIN_PRICE,
-                item_ids=[item.id for item in random.sample(pool.items, 1)]
+                item_ids=[item.id for item in rng.sample(pool.items, 1)]
                 if pool.items
                 else [],
             )
             for _ in range(PLAYERS_PER_TEAM)
         ]
-    random.shuffle(entries)
+    rng.shuffle(entries)
     if repeat:
         return entries
     seen: set[int | None] = set()
@@ -109,7 +114,10 @@ def _random_entries(pool: Pool, exclude: set[int], *, repeat: bool) -> list[Offe
 
 
 def make_offer(
-    pool: Pool, exclude: set[int], reach: int | None = None
+    pool: Pool,
+    exclude: set[int],
+    reach: int | None = None,
+    rng: random.Random = _RANDOM,
 ) -> list[OfferEntry]:
     """OFFER_SIZE random players with 0 to 2 items each, priced to match.
 
@@ -118,15 +126,15 @@ def make_offer(
     """
     entries = [
         entry
-        for entry in _random_entries(pool, exclude, repeat=False)
+        for entry in _random_entries(pool, exclude, rng, repeat=False)
         if reach is None or entry["price"] <= reach
     ][:OFFER_SIZE]
     for entry in entries:
         if entry["player_id"] is None:
             continue
         entry["item_prices"] = []
-        count = random.randint(0, min(MAX_ITEMS_PER_OFFER, len(pool.items)))
-        for item in random.sample(pool.items, count):
+        count = rng.randint(0, min(MAX_ITEMS_PER_OFFER, len(pool.items)))
+        for item in rng.sample(pool.items, count):
             if reach is None or entry["price"] + item.price <= reach:
                 entry["item_ids"].append(item.id)
                 entry["item_prices"].append(item.price)
@@ -134,9 +142,11 @@ def make_offer(
     return entries
 
 
-def random_fill(pool: Pool, exclude: set[int], count: int) -> list[OfferEntry]:
+def random_fill(
+    pool: Pool, exclude: set[int], count: int, rng: random.Random = _RANDOM
+) -> list[OfferEntry]:
     """Free players for the places a user can't afford to fill."""
-    entries = _random_entries(pool, exclude, repeat=True)[:count]
+    entries = _random_entries(pool, exclude, rng, repeat=True)[:count]
     for entry in entries:
         entry["price"] = 0
     return entries

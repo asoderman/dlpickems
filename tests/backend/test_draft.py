@@ -1,6 +1,5 @@
 """The weekly draft from start to finish, at made-up times."""
 
-import random
 import threading
 import time
 from collections.abc import Callable
@@ -367,7 +366,7 @@ def test_too_expensive_players_are_refused(user_client, db: Session, night: Nigh
 
 
 def test_reroll_costs_800(user_client, night: Night):
-    random.seed(1)
+    offers._RANDOM.seed(1)
     draft = _draft(user_client)
 
     after = _post(user_client, "reroll", offer_id=draft["offer_id"])
@@ -1170,6 +1169,70 @@ def test_week_is_scored_over_every_region(
     ]
 
 
+def test_results_of_a_scored_week(
+    make_user: MakeUser, admin_client, client, db: Session, clock: Clock, night: Night
+):
+    eu = night.teams[Region.EU][0].players
+    users = [make_user(UserRole.STANDARD) for _ in range(2)]
+    for user, entry in zip(
+        users,
+        [{"player_id": eu[0].id, "item_ids": [2]}, {"player_id": eu[1].id}],
+        strict=True,
+    ):
+        _draft(user)
+        _set_offer(db, entry)
+        _pick(user, _draft(user))
+    week = admin_client.get("/api/weeks").json()[0]
+    url = f"/api/weeks/{week['starts_on']}/score"
+    clock.at = AFTER
+    _play(db, night, Region.EU)
+    assert users[0].get("/api/user-teams/mine").json() == []
+    admin_client.post(url)
+
+    # Only their own.
+    (best,), (worst,) = (user.get("/api/user-teams/mine").json() for user in users)
+    assert (best["points"], worst["points"], best["final"]) == (60, 30, False)
+    assert best["standing"] == {"rank": 1, "drafts": 2, "percentile": 100}
+    assert worst["standing"] == {"rank": 2, "drafts": 2, "percentile": 0}
+
+    # Anyone can see how it came about.
+    shown = client.get(f"/api/user-teams/{best['user_team_id']}").json()
+    assert (shown["standing"], shown["final"]) == (best["standing"], False)
+    assert shown["other_scores"] == [30]
+    (player,) = shown["breakdown"]
+    assert (player["base_total"], player["total"]) == (30, 60)
+    assert player["item_points"] == [
+        {"item_id": 2, "name": "Double", "icon": None, "points": 30}
+    ]
+
+    admin_client.post(f"{url}?close=true")
+    assert users[0].get("/api/user-teams/mine").json()[0]["final"]
+
+    # Scored before items were broken down.
+    score = db.scalars(select(UserScore)).first()
+    assert score is not None
+    keep = {"slot_id", "player_id", "player_name", "items", "stats", "points", "total"}
+    score.breakdown = {
+        "players": [
+            {key: value for key, value in entry.items() if key in keep}
+            for entry in score.breakdown["players"]
+        ]
+    }
+    db.commit()
+    old = client.get(f"/api/user-teams/{score.user_team_id}").json()
+    assert "item_points" not in old["breakdown"][0]
+    assert not admin_client.get("/api/weeks").json()[0]["outdated"]
+
+
+def test_hidden_teams_have_no_result(
+    user_client, client, db: Session, clock: Clock, night: Night
+):
+    team = _pick(user_client, _draft(user_client))["team"]
+    shown = client.get(f"/api/user-teams/{team['id']}").json()
+    assert (shown["hidden"], shown["score"], shown["standing"]) == (True, None, None)
+    assert shown["other_scores"] == []
+
+
 def test_scoring_again_replaces_and_never_touches_other_weeks(
     user_client, admin_client, db: Session, clock: Clock, night: Night
 ):
@@ -1417,6 +1480,9 @@ def test_demo_drafts_and_scores_without_saving(
     assert len(result["players"]) == 6
     # Everyone played at least once last week.
     assert result["total"] == sum(p["total"] for p in result["players"]) >= 180
+    assert result["sample_size"] == len(result["other_scores"]) == 500
+    assert result["other_scores"] == sorted(result["other_scores"])
+    assert 0 <= result["percentile"] <= 100
     for model in (Week, UserTeam, UserScore):
         assert db.scalar(select(func.count()).select_from(model)) == 0
 
@@ -1453,6 +1519,22 @@ def test_demo_names_players_who_did_not_play(
     lineup = {"players": [{"player_id": bench.id}]}
     (scored,) = client.post("/api/demo/score", json=lineup).json()["players"]
     assert (scored["player_name"], scored["total"]) == ("Bench", 0)
+
+
+def test_demo_compares_with_the_same_drafts_every_time(
+    client: TestClient, night: Night
+):
+    best = night.teams[Region.EU][0].players
+    bench = night.teams[Region.EU][1].players[:1]
+
+    def percentile(players: list[Player], items: list[int]) -> float:
+        lineup = [{"player_id": p.id, "item_ids": items} for p in players]
+        response = client.post("/api/demo/score", json={"players": lineup})
+        return response.json()["percentile"]
+
+    # Everyone who played twice, with doubled kills.
+    assert percentile(best, [2]) == percentile(best, [2]) > 95
+    assert percentile(bench, []) < 5
 
 
 def test_demo_without_results(client: TestClient):

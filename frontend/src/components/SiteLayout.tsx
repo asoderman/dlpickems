@@ -6,6 +6,7 @@ import './SiteLayout.css'
 
 const LINKS = [
   { to: '/', label: 'Draft' },
+  { to: '/results', label: 'Previous results', signedIn: true },
   { to: '/leaderboards', label: 'Leaderboards' },
   { to: '/players', label: 'Players' },
   { to: '/teams', label: 'Teams' },
@@ -14,6 +15,7 @@ const LINKS = [
 
 /** Every public page, with the menu that slides in from the left. */
 export function SiteLayout() {
+  const { user } = useSession()
   const [open, setOpen] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
 
@@ -57,7 +59,7 @@ export function SiteLayout() {
           <span />
         </button>
         <nav id="site-menu" className="site-menu__panel" aria-label="Site">
-          {LINKS.map(({ to, label }) => (
+          {LINKS.filter((link) => !link.signedIn || user !== null).map(({ to, label }) => (
             <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}>
               {label}
             </NavLink>

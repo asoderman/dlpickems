@@ -12,6 +12,7 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { PlayerMatchesPage } from './pages/PlayerMatchesPage'
 import { PlayerPage } from './pages/PlayerPage'
 import { PlayersPage } from './pages/PlayersPage'
+import { ResultsPage } from './pages/ResultsPage'
 import { TeamPage } from './pages/TeamPage'
 import { TeamsPage } from './pages/TeamsPage'
 import { UserTeamPage } from './pages/UserTeamPage'
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/" element={<IndexPage />} />
           <Route path="/demo" element={<DemoPage />} />
           <Route path="/leaderboards" element={<LeaderboardsPage />} />
+          <Route path="/results" element={<ResultsPage />} />
           <Route path="/matches" element={<MatchesPage />} />
           <Route path="/matches/:id" element={<MatchPage />} />
           <Route path="/players" element={<PlayersPage />} />

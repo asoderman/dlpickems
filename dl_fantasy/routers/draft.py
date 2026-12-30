@@ -25,8 +25,6 @@ def get_draft_info(db: DbSession) -> schemas.DraftInfo:
     at = weeks.now()
     plan = weeks.current(db, at)
     settings = weeks.settings(db)
-    # A week keeps the budget it opened with.
-    week = None if plan is None else weeks.find(db, plan)
     return schemas.DraftInfo(
         week=None
         if plan is None
@@ -36,7 +34,7 @@ def get_draft_info(db: DbSession) -> schemas.DraftInfo:
             locks_at=plan.locks_at,
             status=weeks.status(db, plan, at),
         ),
-        budget=settings.budget if week is None else week.budget,
+        budget=weeks.budget(db, at),
         lock_minutes=settings.lock_minutes,
         reroll_cost=drafting.REROLL_COST,
         price_per_game=offers.PRICE_PER_GAME,

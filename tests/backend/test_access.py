@@ -36,6 +36,7 @@ PUBLIC = {
     "GET /api/user-teams/{user_team_id}",
 }
 SIGNED_IN = {
+    "GET /api/user-teams/mine",
     "GET /api/draft",
     "POST /api/draft/accept",
     "POST /api/draft/fill",

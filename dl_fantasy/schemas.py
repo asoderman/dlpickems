@@ -398,6 +398,28 @@ class AdminAdd(BaseModel):
     steam: str = Field(min_length=1, max_length=200)
 
 
+class Standing(BaseModel):
+    """Where a team ended up among everyone's teams of its week."""
+
+    rank: int
+    # How many teams were scored, this one included.
+    drafts: int
+    # The share of the other teams it beat, from 0 to 100, with ties counting half.
+    # Null when it is the only one.
+    percentile: float | None
+
+
+class UserResult(BaseModel):
+    """One of a user's scored weeks."""
+
+    user_team_id: int
+    week_name: str
+    points: float
+    standing: Standing
+    # False while results can still come in.
+    final: bool
+
+
 class UserTeam(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -412,7 +434,14 @@ class UserTeam(BaseModel):
     hidden: bool = False
     # Null until the week is scored.
     score: float | None = None
-    # Per player, how ``score`` came about.
+    standing: Standing | None = None
+    # What the week's other teams got, lowest first, without saying whose it was.
+    other_scores: list[float] = Field(default_factory=list)
+    # False while results can still come in.
+    final: bool = False
+    # Per player, how ``score`` came about: a TestPlayerScore and its ``slot_id``.
+    # Weeks scored before items were broken down lack ``base_total`` and
+    # ``item_points``.
     breakdown: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -642,6 +671,15 @@ class TestScoreRequest(BaseModel):
     players: list[TestPlayer] = Field(default_factory=list)
 
 
+class ItemPoints(BaseModel):
+    """What an item added to a player's points, or cost them."""
+
+    item_id: int
+    name: str
+    icon: str | None
+    points: float
+
+
 class TestPlayerScore(BaseModel):
     player_id: int
     player_name: str
@@ -649,12 +687,23 @@ class TestPlayerScore(BaseModel):
     stats: dict[str, int] = Field(default_factory=dict)
     points: dict[str, float] = Field(default_factory=dict)
     total: float
+    # The points without items.
+    base_total: float
+    item_points: list[ItemPoints] = Field(default_factory=list)
 
 
 class TestScoreResult(BaseModel):
     scheme_name: str
     total: float
     players: list[TestPlayerScore] = Field(default_factory=list)
+
+
+class DemoResult(TestScoreResult):
+    # Compared with this many simulated drafts; see ``Standing``.
+    percentile: float | None
+    sample_size: int
+    # What those drafts got, lowest first.
+    other_scores: list[float]
 
 
 class WeekSummary(BaseModel):

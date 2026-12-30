@@ -77,6 +77,13 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def budget(db: Session, at: datetime) -> int:
+    """What a draft starts with. A week keeps the budget it opened with."""
+    plan = current(db, at)
+    week = None if plan is None else find(db, plan)
+    return settings(db).budget if week is None else week.budget
+
+
 def monday(when: datetime) -> date:
     day = when.date()
     return day - timedelta(days=day.weekday())

@@ -65,6 +65,17 @@ export type TestPlayerScore = {
   stats: Record<string, number>
   points: Record<string, number>
   total: number
+  /** The points without items. */
+  base_total: number
+  item_points: ItemPoints[]
+}
+
+/** What an item added to a player's points, or cost them. */
+export type ItemPoints = {
+  item_id: number
+  name: string
+  icon: string | null
+  points: number
 }
 
 export type TestScoreResult = {
@@ -72,6 +83,40 @@ export type TestScoreResult = {
   total: number
   players: TestPlayerScore[]
 }
+
+export type DemoScore = TestScoreResult & {
+  /** Compared with `sample_size` simulated drafts; see `Standing`. */
+  percentile: number | null
+  sample_size: number
+  /** What those drafts got, lowest first. */
+  other_scores: number[]
+}
+
+/** Where a team ended up among everyone's teams of its week. */
+export type Standing = {
+  rank: number
+  /** How many teams were scored, this one included. */
+  drafts: number
+  /** Share of the other teams it beat, 0 to 100. Null when it is the only one. */
+  percentile: number | null
+}
+
+/** One of the user's scored weeks. */
+export type UserResult = {
+  user_team_id: number
+  week_name: string
+  points: number
+  standing: Standing
+  /** False while results can still come in. */
+  final: boolean
+}
+
+/**
+ * How a drafted player's points came about. Weeks scored before items were broken
+ * down lack `base_total` and `item_points`.
+ */
+export type PlayerBreakdown = Pick<TestPlayerScore, 'stats' | 'points' | 'total'> &
+  Partial<Pick<TestPlayerScore, 'base_total' | 'item_points'>>
 
 /** How a player did in one match. */
 export type RecentMatch = {
@@ -188,10 +233,12 @@ export type UserTeam = {
   hidden: boolean
   /** Null until the week is scored. */
   score: number | null
-  breakdown: (Omit<TestPlayerScore, 'player_id'> & {
-    slot_id: number
-    player_id: number | null
-  })[]
+  standing: Standing | null
+  /** What the week's other teams got, lowest first. */
+  other_scores: number[]
+  /** False while results can still come in. */
+  final: boolean
+  breakdown: (PlayerBreakdown & { slot_id: number })[]
 }
 
 export type PlayerMatchStats = {

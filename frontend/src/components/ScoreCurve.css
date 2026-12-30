@@ -1,0 +1,116 @@
+/* Everyone's scores as a curve. Uses the panel colours of `.site-page`. */
+
+.score-curve {
+  margin: 0 0 0.6rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.score-curve__own,
+.score-curve__axis {
+  position: relative;
+  height: 1.6rem;
+  white-space: nowrap;
+}
+
+.score-curve__own span,
+.score-curve__axis span {
+  position: absolute;
+}
+
+.score-curve__axis {
+  font-size: 0.8rem;
+  line-height: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.score-curve__plot {
+  position: relative;
+  height: 10rem;
+  border-bottom: 1px solid rgb(255 239 215 / 0.3);
+  /* Dragging sideways reads the curve; up and down still scrolls. */
+  touch-action: pan-y;
+}
+
+.score-curve__plot:focus-visible {
+  outline: 2px solid var(--dl-off-white);
+  outline-offset: 4px;
+}
+
+.score-curve svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.score-curve__area {
+  fill: var(--dl-weapon);
+  opacity: 0.1;
+}
+
+.score-curve__beaten {
+  fill: var(--dl-weapon);
+  opacity: 0.25;
+}
+
+.score-curve__line {
+  fill: none;
+  stroke: var(--dl-weapon);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.score-curve__plot > span {
+  position: absolute;
+  pointer-events: none;
+}
+
+.score-curve__mark {
+  bottom: 0;
+  width: 2px;
+  height: 8px;
+  margin-left: -1px;
+  background: var(--dl-weapon);
+}
+
+.score-curve__stem,
+.score-curve__crosshair {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--dl-off-white);
+}
+
+.score-curve__crosshair {
+  opacity: 0.4;
+}
+
+.score-curve__dot {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: var(--dl-off-white);
+  border: 2px solid var(--dl-off-black);
+  border-radius: 50%;
+}
+
+.score-curve__tooltip {
+  top: 0.25rem;
+  display: grid;
+  padding: 0.3rem 0.6rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  background: var(--dl-off-black);
+  border: 1px solid rgb(255 239 215 / 0.3);
+  border-radius: 4px;
+}
+
+.score-curve figcaption {
+  font-size: 0.85rem;
+  opacity: 0.75;
+}

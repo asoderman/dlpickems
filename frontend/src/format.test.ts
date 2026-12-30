@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest'
-import { formatDuration, formatEasternTime } from './format'
+import {
+  formatChange,
+  formatDuration,
+  formatEasternTime,
+  formatPercentile,
+  formatRank,
+} from './format'
 import { formatRecord } from './record'
 
 test('Eastern time names the zone, which changes in summer', () => {
@@ -10,6 +16,28 @@ test('Eastern time names the zone, which changes in summer', () => {
 test('a duration has two digits for the seconds', () => {
   expect(formatDuration(2050)).toBe('34:10')
   expect(formatDuration(61)).toBe('1:01')
+})
+
+test('ranks are ordinals', () => {
+  expect([1, 2, 3, 4, 11, 12, 13, 21, 112].map(formatRank)).toEqual(
+    ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '112th'],
+  )
+})
+
+test('only beating everyone is 100%', () => {
+  expect(formatPercentile(99.8)).toBe('99%')
+  expect(formatPercentile(100)).toBe('100%')
+})
+
+test('a change always has a sign', () => {
+  expect([12.4, -3, 0].map((value) => formatChange(value, 1))).toEqual(
+    ['+12.4', '−3.0', '+0.0'],
+  )
+})
+
+test('a change that rounds to nothing is not a loss', () => {
+  expect(formatChange(-1e-13, 2)).toBe('+0.00')
+  expect(formatChange(-0.006, 2)).toBe('−0.01')
 })
 
 test('a record leaves out matches without a known result', () => {

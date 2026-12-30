@@ -65,6 +65,9 @@ From a match to the leaderboard:
 2. An admin approves the real matches, which records every player's stats.
 3. Scoring a week multiplies those stats by the scoring scheme and each player's items,
    and stores the total with a breakdown.
+4. Everyone sees how their draft ranked, and what each player and item added, under
+   **Previous results**. The demo compares with simulated drafts instead
+   (`dl_fantasy/services/draft/simulate.py`).
 
 Every route's access level (public, signed in or admin) is listed in
 `tests/backend/test_access.py`, which fails for a route that isn't.
