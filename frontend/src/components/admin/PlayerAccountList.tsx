@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Player, PlayerAccounts } from '../../types'
+import type { Player } from '../../types'
 import { AdminField } from './AdminField'
 import { DeleteButton } from './DeleteButton'
 import { steamAccountFields } from './steamAccount'
 import type { RunAction } from './useAdminAction'
+import type { PlayerAccounts } from './types'
 
 /** A player's Steam accounts. Stats from any of them count for the player. */
 export function PlayerAccountList({

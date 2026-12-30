@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { formatNumber } from '../../format'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Balance, PlayerValue, TeamSummary } from '../../types'
+import type { TeamSummary } from '../../types'
 import { DataTable, type DataTableColumn } from './DataTable'
 import { averagePoints } from './itemValue'
+import type { Balance, PlayerValue } from './types'
 
 /** What a player is expected to score if they play as many games as last week. */
 function expected(player: PlayerValue): number {

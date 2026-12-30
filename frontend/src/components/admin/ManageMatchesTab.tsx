@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Match, MatchSummary, Player, TournamentSummary } from '../../types'
+import type { Match, MatchSummary, Player } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminToast } from './AdminToast'
 import { DataTable, type DataTableColumn } from './DataTable'
@@ -10,6 +10,7 @@ import { InlineSelect } from './InlineSelect'
 import { MatchDetail } from './MatchDetail'
 import { matchSummaryColumns } from './MatchSummaryColumns'
 import { useAdminAction } from './useAdminAction'
+import type { TournamentSummary } from './types'
 
 const NO_TOURNAMENT = 'none'
 

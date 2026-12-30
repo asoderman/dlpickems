@@ -8,12 +8,12 @@ import type {
   Player,
   ScoringScheme,
   TestScoreResult,
-  TournamentSummary,
 } from '../../types'
 import { AdminSelect } from './AdminSelect'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { errorStatus, type AdminStatus } from './status'
+import type { TournamentSummary } from './types'
 
 const SLOTS = 6
 

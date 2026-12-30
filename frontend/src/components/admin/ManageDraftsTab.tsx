@@ -3,7 +3,7 @@ import { send } from '../../api'
 import { MAX_TEAM_SIZE } from '../../constants'
 import { formatNumber } from '../../format'
 import { useListFetch } from '../../hooks/useFetch'
-import type { AdminDraft, DraftedPlayer, WeekSummary } from '../../types'
+import type { DraftedPlayer } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
@@ -11,6 +11,7 @@ import { AdminToast } from './AdminToast'
 import { DataTable, type DataTableColumn } from './DataTable'
 import { DeleteButton } from './DeleteButton'
 import { useAdminAction, type RunAction } from './useAdminAction'
+import type { AdminDraft, WeekSummary } from './types'
 
 function nameOf(draft: AdminDraft): string {
   return draft.user_name ?? `User ${draft.user_id}`

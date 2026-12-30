@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import type { MatchParticipant, ParticipantAssign, Player } from '../../types'
+import type { MatchParticipant, Player } from '../../types'
 import { AdminTable } from './AdminTable'
+import type { ParticipantAssign } from './types'
 
 type ParticipantTableProps = {
   participants: MatchParticipant[]

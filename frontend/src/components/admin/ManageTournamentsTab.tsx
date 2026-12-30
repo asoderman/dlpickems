@@ -7,8 +7,6 @@ import type {
   Region,
   TeamDetailsRow,
   TeamSummary,
-  TournamentPatch,
-  TournamentSummary,
 } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
@@ -26,6 +24,7 @@ import { matchesRegion, REGION_OPTIONS } from './regions'
 import { formatTime, fromInputTime, toInputTime } from './time'
 import { TournamentTeams } from './TournamentTeams'
 import { useAdminAction } from './useAdminAction'
+import type { TournamentPatch, TournamentSummary } from './types'
 
 /**
  * Admin tab for tournaments: edit names, regions and start times in place, and

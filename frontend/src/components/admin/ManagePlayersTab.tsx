@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Player, PlayerPatch, TeamSummary } from '../../types'
+import type { Player, TeamSummary } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { AdminToast } from './AdminToast'
@@ -14,6 +14,7 @@ import { PlayerAccountList } from './PlayerAccountList'
 import { steamAccountFields } from './steamAccount'
 import { fromInputTime } from './time'
 import { useAdminAction, type RunAction } from './useAdminAction'
+import type { PlayerPatch } from './types'
 
 const NO_TEAM = 'none'
 

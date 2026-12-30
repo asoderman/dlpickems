@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { send } from '../../api'
 import { formatNumber } from '../../format'
 import { useListFetch } from '../../hooks/useFetch'
-import type { DraftSettings, WeekSummary } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { AdminToast } from './AdminToast'
 import { DeleteButton } from './DeleteButton'
 import { formatTime } from './time'
 import { useAdminAction } from './useAdminAction'
+import type { DraftSettings, WeekSummary } from './types'
 
 /** Admin tab for the draft's settings, and for scoring the weeks people drafted for. */
 export function WeeklyDraftTab() {

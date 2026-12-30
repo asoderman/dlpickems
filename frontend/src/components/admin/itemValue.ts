@@ -1,4 +1,5 @@
-import type { Balance, Item, StatEffect, StatKey } from '../../types'
+import type { Item, StatEffect, StatKey } from '../../types'
+import type { Balance } from './types'
 
 /** Damage, healing and net worth are scored per 1000; see `HEAVY_STATS`. */
 const HEAVY = new Set(['damage', 'healing', 'net_worth'])

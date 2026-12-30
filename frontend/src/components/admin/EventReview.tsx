@@ -1,18 +1,13 @@
 import { Fragment, useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
-import type {
-  Candidate,
-  CandidateState,
-  EventDetail,
-  ParticipantAssign,
-  Player,
-} from '../../types'
+import type { Player } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { errorStatus, type AdminStatus } from './status'
 import { ParticipantTable } from './ParticipantTable'
 import { formatTime, fromInputTime, toInputTime } from './time'
+import type { Candidate, CandidateState, EventDetail, ParticipantAssign } from './types'
 
 const DEADFRAG_TEAMS = 'https://www.deadfrag.com/teams'
 

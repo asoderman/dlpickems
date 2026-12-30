@@ -3,7 +3,7 @@ import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import { formatNumber } from '../../format'
 import { summarizeEffect } from '../../itemEffects'
-import type { Balance, Item, ItemCreate } from '../../types'
+import type { Item } from '../../types'
 import { ItemIcon } from '../ItemIcon'
 import { AdminField } from './AdminField'
 import { AdminToast } from './AdminToast'
@@ -14,6 +14,7 @@ import { ItemForm, type ItemDraft } from './ItemForm'
 import { averagePoints, itemValue, signedPoints } from './itemValue'
 import { STAT_OPTIONS } from './stats'
 import { useAdminAction } from './useAdminAction'
+import type { Balance, ItemCreate } from './types'
 
 /**
  * Admin tab for items: edit names and descriptions in place, and open a row

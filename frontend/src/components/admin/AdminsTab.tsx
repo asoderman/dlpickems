@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import { useSession } from '../../hooks/useSession'
-import type { UserSummary } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { AdminToast } from './AdminToast'
 import { DeleteButton } from './DeleteButton'
 import { useAdminAction } from './useAdminAction'
+import type { UserSummary } from './types'
 
 /** Admin tab for choosing who else is an admin, by Steam account. */
 export function AdminsTab() {

@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import type { Player, Suggestion } from '../../types'
+import type { Player } from '../../types'
 import { AdminTable } from './AdminTable'
 import { SyncStep } from './SyncStep'
 import { formatTime } from './time'
+import type { Suggestion } from './types'
 
 const ROSTER_MOVES = 'https://www.deadfrag.com/roster-events'
 

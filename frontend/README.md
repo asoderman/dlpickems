@@ -18,4 +18,4 @@ npm test            # Vitest, on the files named *.test.ts
 | `src/components/admin/` | The admin page, in its own file that only admins download |
 | `src/hooks/` | Loading data, the signed-in user, the time |
 | `src/api.ts` | Requests to the backend |
-| `src/types.ts` | What the API returns, matching `dl_fantasy/schemas.py` |
+| `src/types.ts` | What the API returns, matching `dl_fantasy/schemas.py`. Admin-only types are in `components/admin/types.ts` |

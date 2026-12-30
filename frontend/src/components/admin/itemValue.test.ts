@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
-import type { Balance, Item } from '../../types'
+import type { Item } from '../../types'
 import { itemValue, pointsPerGame, signedPoints } from './itemValue'
+import type { Balance } from './types'
 
 const balance = {
   average_stats: { kills: 6, deaths: 5, damage: 20_000 },

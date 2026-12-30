@@ -1,13 +1,7 @@
 import { useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
-import type {
-  EventSchedule,
-  EventSummary,
-  Player,
-  Suggestion,
-  SyncStatus,
-} from '../../types'
+import type { Player } from '../../types'
 import { AdminSelect } from './AdminSelect'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { errorStatus, type AdminStatus } from './status'
@@ -16,6 +10,7 @@ import { ScheduleSettings } from './ScheduleSettings'
 import { SuggestionList } from './SuggestionList'
 import { SyncStep } from './SyncStep'
 import { formatTime } from './time'
+import type { EventSchedule, EventSummary, Suggestion, SyncStatus } from './types'
 
 /**
  * Admin tab for everything the sync found: Night Shift matches to import,

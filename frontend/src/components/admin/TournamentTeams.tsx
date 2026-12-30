@@ -1,6 +1,7 @@
-import type { Player, TeamDetailsRow, TeamSummary, TournamentPatch, TournamentSummary } from '../../types'
+import type { Player, TeamDetailsRow, TeamSummary } from '../../types'
 import { AdminSelect } from './AdminSelect'
 import { DeleteButton } from './DeleteButton'
+import type { TournamentPatch, TournamentSummary } from './types'
 
 /** The teams taking part in a tournament. Its matches are found through them. */
 export function TournamentTeams({

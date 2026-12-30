@@ -1,9 +1,10 @@
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
-import type { Match, ParticipantAssign, Player, PlayerMatchStats } from '../../types'
+import type { Match, Player, PlayerMatchStats } from '../../types'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { ParticipantTable } from './ParticipantTable'
 import type { RunAction } from './useAdminAction'
+import type { ParticipantAssign } from './types'
 
 const statsColumns: AdminTableColumn<PlayerMatchStats>[] = [
   { header: 'Player', render: (stats) => stats.player_name },
