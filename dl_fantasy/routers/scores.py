@@ -3,28 +3,23 @@
 Weeks are scored in ``weeks``.
 """
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import Item, Match, Player, ScoringScheme, Stat
 from dl_fantasy.routers._auth import AdminOnly
-from dl_fantasy.services import draft_service, scoring, seed, weeks
+from dl_fantasy.routers._db import DbSession, get_or_404
+from dl_fantasy.services import scoring, seed, weeks
+from dl_fantasy.services.draft import offers
 
 router = APIRouter(prefix="/scores", tags=["scores"])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _resolve_scheme(db: Session, scheme_id: int | None) -> ScoringScheme:
     if scheme_id is not None:
-        scheme = db.get(ScoringScheme, scheme_id)
-        if scheme is None:
-            raise HTTPException(status_code=404, detail="Scoring scheme not found")
+        scheme = get_or_404(db, ScoringScheme, scheme_id, "Scoring scheme")
         return scheme
     # Fall back to (or create) the default scheme so scoring always has values.
     return seed.ensure_default_scheme(db)
@@ -98,9 +93,7 @@ def get_balance(db: DbSession) -> schemas.Balance:
                 games=len(rows),
                 points_per_game=round(sum(points.values()) / len(rows), 2),
                 last_games=played,
-                price=max(
-                    draft_service.MIN_PRICE, draft_service.PRICE_PER_GAME * played
-                ),
+                price=max(offers.MIN_PRICE, offers.PRICE_PER_GAME * played),
             )
         )
     return schemas.Balance(

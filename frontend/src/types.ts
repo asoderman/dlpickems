@@ -40,10 +40,6 @@ export type TeamDetailsRow = TeamDetails & { team_id: number }
 
 export type TeamWithRegion = TeamSummary & { region: Region | null }
 
-export type TeamPatch = {
-  name: string
-}
-
 export type StatEffect = {
   stat: string
   multiplier: number
@@ -84,22 +80,9 @@ export type ScoringScheme = {
   is_default: boolean
 }
 
-export type ScoringSchemeCreate = {
-  name: string
-  points?: Partial<Record<StatKey, number>>
-  is_default?: boolean
-}
-
 export type TestPlayer = {
   player_id: number
   item_ids: number[]
-}
-
-export type TestScoreRequest = {
-  scheme_id?: number | null
-  tournament_id?: number | null
-  match_ids?: number[]
-  players: TestPlayer[]
 }
 
 export type TestPlayerScore = {
@@ -326,18 +309,7 @@ export type MatchSummary = {
   unmatched_accounts: number
 }
 
-export type MatchImport = {
-  match_id: number
-  refresh?: boolean
-}
-
 export type Region = 'NA' | 'EU' | 'APAC'
-
-export type TournamentCreate = {
-  name: string
-  region?: Region | null
-  starts_at?: string | null
-}
 
 export type TournamentPatch = {
   name?: string

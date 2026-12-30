@@ -6,7 +6,7 @@ import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
@@ -25,7 +25,7 @@ from dl_fantasy.models import (
 )
 from dl_fantasy.services import accounts, deadlock_api
 from dl_fantasy.services.deadlock_api import MatchImportError, majority_team
-from dl_fantasy.services.rosters import TeamHistory, as_utc
+from dl_fantasy.services.rosters import TeamHistory
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +125,11 @@ def import_by_id(db: Session, match_id: int, data: dict[str, Any]) -> Match:
     return match
 
 
+type ReviewState = Literal[
+    "ready", "check", "needs_linking", "imported", "removed", "rejected"
+]
+
+
 @dataclass
 class Side:
     team: Team | None = None
@@ -150,7 +155,7 @@ class Review:
     outside: bool = False
 
     @property
-    def state(self) -> str:
+    def state(self) -> ReviewState:
         if self.imported:
             return "imported"
         if self.rejected:
@@ -191,7 +196,7 @@ def search_window(
     Knowing who plays makes it safe to look a little earlier and later too.
     """
     margin = MARGIN if participants else timedelta()
-    return as_utc(event.starts_at) - margin, as_utc(event.ends_at) + margin
+    return event.starts_at - margin, event.ends_at + margin
 
 
 def review_event(db: Session, event: TournamentEvent) -> list[Review]:
@@ -300,8 +305,8 @@ def _between(sides: list[Side], participants: set[int]) -> bool:
 def _note_doubts(
     review: Review, event: TournamentEvent, participants: set[int]
 ) -> None:
-    started = as_utc(review.candidate.started_at)
-    if not as_utc(event.starts_at) <= started <= as_utc(event.ends_at):
+    started = review.candidate.started_at
+    if not event.starts_at <= started <= event.ends_at:
         review.outside = True
         review.notes.append("Started outside the event's times, so it may be a scrim")
     for number, side in enumerate(review.sides, start=1):
@@ -364,11 +369,11 @@ def _group_and_flag(reviews: list[Review]) -> None:
                 losses[lost][won] += 1
                 losses[won][lost] -= 1
 
-        start = as_utc(review.candidate.started_at)
+        start = review.candidate.started_at
         for other in live:
             if other is review or not set(_who(review)) & set(_who(other)):
                 continue
-            other_start = as_utc(other.candidate.started_at)
+            other_start = other.candidate.started_at
             other_end = other_start + timedelta(seconds=other.candidate.duration_s)
             end = start + timedelta(seconds=review.candidate.duration_s)
             if start < other_end and other_start < end:

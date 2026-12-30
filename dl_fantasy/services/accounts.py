@@ -75,7 +75,7 @@ def players_for(
 def apply_participants(db: Session, match: Match) -> None:
     """Match the accounts in a match to players and rewrite their stats.
 
-    Saved tournament scores are left alone: see ``scoring.outdated_schemes``.
+    Saved scores are left alone: ``scoring.is_outdated`` tells when to score again.
     """
     participants = match.participants
     manual = {

@@ -1,6 +1,6 @@
 import re
-from datetime import UTC, date, datetime
-from typing import Annotated, ClassVar, Literal
+from datetime import date, datetime
+from typing import Annotated, Any, ClassVar, Literal
 from urllib.parse import urlsplit
 from zoneinfo import available_timezones
 
@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from dl_fantasy.models import ITEM_PRICES, Region, Stat, UserRole
 from dl_fantasy.models.match import Match as MatchModel
 from dl_fantasy.services.weeks import WeekStatus
+from dl_fantasy.utc import as_utc
 
 
 def _deadfrag_url(value: str | None) -> str | None:
@@ -34,15 +35,6 @@ def _timezone(value: str) -> str:
     return value
 
 
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
-# SQLite drops the timezone of stored UTC times. Without it, browsers would read
-# them as local time.
-UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
-
-
 def _plausible[T: date](value: T) -> T:
     """Catch mistyped years, which would have the sync search impossible dates."""
     if not 2024 <= value.year <= 2100:
@@ -53,7 +45,8 @@ def _plausible[T: date](value: T) -> T:
 # As in "Deadlock Night Shift #70". ``schedule`` reads up to six digits from a name.
 SeriesNumber = Annotated[int, Field(ge=1, le=999_999)]
 
-EventTime = Annotated[datetime, AfterValidator(_plausible)]
+# A time in a request. Checked first: the years 1 and 9999 can't change time zone.
+UtcTime = Annotated[datetime, AfterValidator(_plausible), AfterValidator(as_utc)]
 
 # What an integer column can hold. Looking up a larger number is an error in the
 # database, so refuse it first.
@@ -178,7 +171,7 @@ class PlayerPatch(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=32)
     team_id: Int32 | None = None
-    team_since: datetime | None = None
+    team_since: UtcTime | None = None
     account_id: AccountId | None = None
     steam_profile_url: str | None = None
 
@@ -248,7 +241,7 @@ class RecentMatch(BaseModel):
     """How a player did in one match, as shown when drafting them."""
 
     match_id: int
-    date_played: UtcDatetime
+    date_played: datetime
     hero_id: int | None
     hero: str | None
     kills: int
@@ -328,9 +321,9 @@ class DraftSell(BaseModel):
 class WeekInfo(BaseModel):
     name: str
     # When the first region starts to play.
-    starts_at: UtcDatetime
+    starts_at: datetime
     # When teams can no longer be changed.
-    locks_at: UtcDatetime
+    locks_at: datetime
     status: WeekStatus
 
 
@@ -405,14 +398,6 @@ class AdminAdd(BaseModel):
     steam: str = Field(min_length=1, max_length=200)
 
 
-class UserTeamSummary(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
-
-    id: int
-    name: str
-    user_id: int
-
-
 class UserTeam(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -428,7 +413,7 @@ class UserTeam(BaseModel):
     # Null until the week is scored.
     score: float | None = None
     # Per player, how ``score`` came about.
-    breakdown: list[dict] = Field(default_factory=list)
+    breakdown: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class Draft(BaseModel):
@@ -463,16 +448,6 @@ class SignedInUser(BaseModel):
     id: int
     display_name: str | None
     is_admin: bool
-
-
-class User(BaseModel):
-    """An account as anyone sees it, so without its Steam id or role."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
-
-    id: int
-    display_name: str | None
-    user_teams: list[UserTeam] = Field(default_factory=list)
 
 
 class MatchImport(BaseModel):
@@ -522,7 +497,7 @@ class ParticipantAssign(BaseModel):
 class MatchSummary(BaseModel):
     id: int
     valve_match_id: int | None
-    date_played: UtcDatetime
+    date_played: datetime
     team1_id: int
     team2_id: int
     team1_name: str
@@ -566,7 +541,7 @@ class MatchSummary(BaseModel):
 class Match(BaseModel):
     id: int
     valve_match_id: int | None
-    date_played: UtcDatetime
+    date_played: datetime
     team1_id: int
     team2_id: int
     team1_name: str
@@ -585,7 +560,7 @@ class Match(BaseModel):
 class TournamentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     region: Region | None = None
-    starts_at: EventTime | None = None
+    starts_at: UtcTime | None = None
     team_ids: list[Int32] = Field(default_factory=list)
 
 
@@ -600,7 +575,7 @@ class TournamentPatch(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=128)
     region: Region | None = None
-    starts_at: EventTime | None = None
+    starts_at: UtcTime | None = None
     add_team_ids: list[Int32] = Field(default_factory=list)
     remove_team_ids: list[Int32] = Field(default_factory=list)
 
@@ -679,14 +654,14 @@ class WeekSummary(BaseModel):
     starts_on: date
     name: str
     status: WeekStatus
-    ends_at: UtcDatetime
+    ends_at: datetime
     budget: int
     # User teams with at least one player.
     teams: int
     matches: int
     # The regions whose matches are not all imported.
     missing: list[Region]
-    scored_at: UtcDatetime | None
+    scored_at: datetime | None
     # Scoring it again could change the scores.
     outdated: bool
     # Done, so the next draft can open.
@@ -800,8 +775,8 @@ class EventCreate(BaseModel):
 
 class EventPatch(BaseModel):
     series_number: SeriesNumber | None = None
-    starts_at: EventTime | None = None
-    ends_at: EventTime | None = None
+    starts_at: UtcTime | None = None
+    ends_at: UtcTime | None = None
     deadfrag_url: DeadfragUrl = None
 
 

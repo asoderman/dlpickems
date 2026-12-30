@@ -1,6 +1,7 @@
 """The migrations, on temporary database files."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -37,7 +38,7 @@ def _run(engine: Engine, script: str) -> None:
             connection.execute(text(statement))
 
 
-def _rows(engine: Engine, query: str) -> list[tuple]:
+def _rows(engine: Engine, query: str) -> list[tuple[Any, ...]]:
     with engine.connect() as connection:
         return [tuple(row) for row in connection.execute(text(query))]
 

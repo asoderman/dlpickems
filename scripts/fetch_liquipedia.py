@@ -30,6 +30,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from bs4 import BeautifulSoup
 
@@ -47,7 +48,7 @@ def _load_html(path: str) -> str:
     return file_path.read_text(encoding="utf-8")
 
 
-def parse_team(html: str) -> dict[str, object]:
+def parse_team(html: str) -> dict[str, Any]:
     """Extract the team name and active roster from a team page's HTML."""
     soup = BeautifulSoup(html, "html.parser")
 
@@ -88,7 +89,7 @@ def parse_team(html: str) -> dict[str, object]:
     return {"team": team_name, "players": players}
 
 
-def _load_existing() -> list[dict[str, object]]:
+def _load_existing() -> list[dict[str, Any]]:
     if not OUTPUT_FILE.is_file():
         return []
     try:
@@ -100,7 +101,7 @@ def _load_existing() -> list[dict[str, object]]:
     return data
 
 
-def append_team(record: dict[str, object]) -> None:
+def append_team(record: dict[str, Any]) -> None:
     """Append a team record to the JSON file, replacing a same-named team."""
     records = _load_existing()
     team_name = str(record["team"])

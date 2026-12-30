@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, override
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dl_fantasy.base import Base
@@ -32,7 +32,7 @@ class Match(Base):
     valve_match_id: Mapped[int | None] = mapped_column(
         BigInteger, unique=True, nullable=True
     )
-    date_played: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    date_played: Mapped[datetime] = mapped_column()
 
     # A team that has played matches is protected from deletion (RESTRICT).
     team1_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"))

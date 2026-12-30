@@ -69,9 +69,7 @@ def _fetch_match(client: Any, match_id: int, disable_steam: bool) -> dict[str, A
         ) from exc
 
     if not isinstance(data, dict) or "match_info" not in data:
-        raise DeadlockApiError(
-            f"Unexpected deadlock-api response for match {match_id}: {data!r}"
-        )
+        raise DeadlockApiError(f"Unexpected deadlock-api response for match {match_id}")
     return data
 
 
@@ -381,8 +379,9 @@ def import_match_data(
                 f"Match {match_id}: players from multiple league teams on side {side}"
             )
 
-    missing_sides = {side for side, team_id in team_by_side.items() if team_id is None}
-    if missing_sides:
+    team1_id, team2_id = team_by_side[0], team_by_side[1]
+    if team1_id is None or team2_id is None:
+        missing_sides = {side for side, team in team_by_side.items() if team is None}
         unresolved = [
             aid for aid, side in account_sides.items() if side in missing_sides
         ]
@@ -390,7 +389,6 @@ def import_match_data(
             f"Match {match_id}: could not determine team(s) {sorted(missing_sides)}. "
             f"Assign account ids (players.account_id) for these Steam ids: {unresolved}"
         )
-    team1_id, team2_id = team_by_side[0], team_by_side[1]
     if team1_id == team2_id:
         raise MatchImportError(
             f"Match {match_id}: both sides resolved to the same team"

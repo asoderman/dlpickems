@@ -2,19 +2,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import Team, TeamDetails, TeamLogo
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._checks import ensure_unique_name
+from dl_fantasy.routers._db import DbSession, get_or_404, not_found
 from dl_fantasy.routers._retry import retry_if_changed
 from dl_fantasy.services import deletion, match_history, team_logos
 
 router = APIRouter(prefix="/teams", tags=["teams"])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 @router.post(
@@ -24,21 +22,10 @@ DbSession = Annotated[Session, Depends(get_db)]
     dependencies=[AdminOnly],
 )
 def create_team(payload: schemas.TeamCreate, db: DbSession) -> Team:
-    if db.scalar(select(Team).where(Team.name == payload.name)) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A team with this name already exists",
-        )
+    ensure_unique_name(db, Team, payload.name, label="team")
     team = Team(name=payload.name)
     db.add(team)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A team with this name already exists",
-        ) from None
+    db.commit()
     db.refresh(team)
     return team
 
@@ -47,30 +34,10 @@ def create_team(payload: schemas.TeamCreate, db: DbSession) -> Team:
 def update_team(
     team_id: schemas.Int32, payload: schemas.TeamPatch, db: DbSession
 ) -> Team:
-    team = db.scalar(
-        select(Team).where(Team.id == team_id).options(selectinload(Team.players))
-    )
-    if team is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
-        )
-    if (
-        db.scalar(select(Team.id).where(Team.name == payload.name, Team.id != team_id))
-        is not None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A team with this name already exists",
-        )
+    team = get_team(team_id, db)
+    ensure_unique_name(db, Team, payload.name, label="team", exclude_id=team_id)
     team.name = payload.name
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A team with this name already exists",
-        ) from None
+    db.commit()
     db.refresh(team)
     return team
 
@@ -93,9 +60,7 @@ def get_team(team_id: schemas.Int32, db: DbSession) -> Team:
         select(Team).where(Team.id == team_id).options(selectinload(Team.players))
     )
     if team is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
-        )
+        raise not_found("Team")
     return team
 
 
@@ -210,11 +175,7 @@ def delete_team_logo(team_id: schemas.Int32, db: DbSession) -> None:
 )
 @retry_if_changed
 def delete_team(team_id: schemas.Int32, db: DbSession) -> None:
-    team = db.get(Team, team_id)
-    if team is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
-        )
+    team = get_or_404(db, Team, team_id, "Team")
     try:
         deletion.delete_team(db, team)
     except deletion.TeamInUseError as exc:

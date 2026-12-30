@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from dl_fantasy.models import EventSchedule, Region, Tournament, TournamentEvent
 from dl_fantasy.services import weeks
-from dl_fantasy.services.rosters import as_utc
 
 CREATE_AHEAD = timedelta(days=21)
 # How far behind a schedule may be before its date is taken for a mistake.
@@ -87,7 +86,7 @@ def window(schedule: EventSchedule, day: date) -> tuple[datetime, datetime]:
 
 
 def local_date(schedule: EventSchedule, event: TournamentEvent) -> date:
-    return as_utc(event.starts_at).astimezone(ZoneInfo(schedule.timezone)).date()
+    return event.starts_at.astimezone(ZoneInfo(schedule.timezone)).date()
 
 
 def create_event(
@@ -137,11 +136,10 @@ def set_start(db: Session, tournament: Tournament, starts_at: datetime) -> None:
 
     A new one lasts as long as its region's Night Shift.
     """
-    starts_at = as_utc(starts_at)
     event = event_of(db, tournament)
     if event is not None:
         old_week = weeks.monday(event.starts_at)
-        event.ends_at = starts_at + (as_utc(event.ends_at) - as_utc(event.starts_at))
+        event.ends_at = starts_at + (event.ends_at - event.starts_at)
         event.starts_at = starts_at
         event.last_synced_at = None  # the new time has not been searched
         db.flush()
@@ -240,7 +238,7 @@ def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
     """No event that week: move it and every later one back by a week."""
     if event.series_number is None:
         raise ScheduleError("Only Night Shift events follow the weekly schedule")
-    if as_utc(event.starts_at) <= now:
+    if event.starts_at <= now:
         raise ScheduleError("That event has already started")
     schedule = get_schedule(db, event.region)
     old_week = weeks.monday(event.starts_at)
@@ -258,7 +256,7 @@ def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
 
 def _shift_week(value: datetime, timezone: str) -> datetime:
     """Add a week in local time, so the clock time survives daylight saving."""
-    local = as_utc(value).astimezone(ZoneInfo(timezone))
+    local = value.astimezone(ZoneInfo(timezone))
     return (local + WEEK).astimezone(UTC)
 
 
@@ -270,7 +268,7 @@ def renumber(db: Session, event: TournamentEvent, number: int, now: datetime) ->
     if delta == 0:
         return
     events = [event]
-    if as_utc(event.starts_at) > now:
+    if event.starts_at > now:
         schedule = get_schedule(db, event.region)
         events, weekly = _with_later(db, schedule, event)
         if weekly:
@@ -312,6 +310,6 @@ def reschedule_upcoming(
     """Apply an edited slot to upcoming events, except ones with their own times."""
     for event in _upcoming(db, schedule.region, now):
         day = local_date(old, event)
-        if (as_utc(event.starts_at), as_utc(event.ends_at)) == window(old, day):
+        if (event.starts_at, event.ends_at) == window(old, day):
             event.starts_at, event.ends_at = window(schedule, day)
     db.flush()

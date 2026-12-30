@@ -1,13 +1,10 @@
 from datetime import datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import (
     Match,
     Team,
@@ -16,15 +13,15 @@ from dl_fantasy.models import (
     TournamentTeam,
 )
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._checks import ensure_unique_name
+from dl_fantasy.routers._db import DbSession, get_or_404, not_found
 from dl_fantasy.routers._retry import retry_if_changed
-from dl_fantasy.services import draft_service, match_history
-from dl_fantasy.services.rosters import as_utc
+from dl_fantasy.services import match_history
+from dl_fantasy.services.draft import changes, qualifiers
 from dl_fantasy.services.sync import schedule
 from dl_fantasy.services.sync.candidates import team_ids_of
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _load_tournament(db: Session, tournament_id: int) -> Tournament:
@@ -37,9 +34,7 @@ def _load_tournament(db: Session, tournament_id: int) -> Tournament:
         )
     )
     if tournament is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
-        )
+        raise not_found("Tournament")
     return tournament
 
 
@@ -60,9 +55,7 @@ def _change_teams(
     wanted = set(add)
     if len(set(db.scalars(select(Team.id).where(Team.id.in_(wanted))))) != len(wanted):
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
-        )
+        raise not_found("Team")
     db.execute(
         delete(TournamentTeam).where(
             TournamentTeam.tournament_id == tournament.id,
@@ -79,10 +72,10 @@ def _change_teams(
         event.last_synced_at = None
     db.flush()
     if remove:
-        draft_service.forget_qualifiers(db, tournament.id)
-        draft_service.refund_removed_teams(db, tournament.id, set(remove))
-    draft_service.update_known_teams(db, tournament.id)
-    draft_service.resolve_qualifiers(db, tournament.id)
+        qualifiers.forget(db, tournament.id)
+        changes.refund_removed_teams(db, tournament.id, set(remove))
+    qualifiers.update_known_teams(db, tournament.id)
+    qualifiers.resolve(db, tournament.id)
 
 
 def _to_tournament_response(tournament: Tournament) -> schemas.Tournament:
@@ -108,25 +101,14 @@ def _to_tournament_response(tournament: Tournament) -> schemas.Tournament:
 def create_tournament(
     payload: schemas.TournamentCreate, db: DbSession
 ) -> schemas.Tournament:
-    if db.scalar(select(Tournament).where(Tournament.name == payload.name)) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A tournament with this name already exists",
-        )
+    ensure_unique_name(db, Tournament, payload.name, label="tournament")
     tournament = Tournament(name=payload.name, region=payload.region)
     db.add(tournament)
-    try:
-        db.flush()
-        if payload.starts_at is not None:
-            _set_start(db, tournament, payload.starts_at)
-        _change_teams(db, tournament, payload.team_ids, [])
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A tournament with this name already exists",
-        ) from None
+    db.flush()
+    if payload.starts_at is not None:
+        _set_start(db, tournament, payload.starts_at)
+    _change_teams(db, tournament, payload.team_ids, [])
+    db.commit()
     return _to_tournament_response(_load_tournament(db, tournament.id))
 
 
@@ -137,31 +119,20 @@ def list_tournaments(db: DbSession) -> list[schemas.TournamentSummary]:
     for row in db.scalars(select(TournamentTeam).order_by(TournamentTeam.team_id)):
         team_ids.setdefault(row.tournament_id, []).append(row.team_id)
 
-    def event_fields(tournament_id: int) -> dict:
-        event = events.get(tournament_id)
-        if event is None:
-            return {}
-        return {
-            "event_id": event.id,
-            "starts_at": as_utc(event.starts_at),
-            "ends_at": as_utc(event.ends_at),
-        }
-
-    return [
-        schemas.TournamentSummary(
+    def summary(tournament: Tournament) -> schemas.TournamentSummary:
+        event = events.get(tournament.id)
+        return schemas.TournamentSummary(
             id=tournament.id,
             name=tournament.name,
             region=tournament.region,
             team_ids=team_ids.get(tournament.id, []),
-            **event_fields(tournament.id),
+            event_id=None if event is None else event.id,
+            starts_at=None if event is None else event.starts_at,
+            ends_at=None if event is None else event.ends_at,
         )
-        for tournament in db.scalars(select(Tournament).order_by(Tournament.id))
-    ]
 
-
-@router.get("/{tournament_id}", response_model=schemas.Tournament)
-def get_tournament(tournament_id: schemas.Int32, db: DbSession) -> schemas.Tournament:
-    return _to_tournament_response(_load_tournament(db, tournament_id))
+    tournaments = db.scalars(select(Tournament).order_by(Tournament.id))
+    return [summary(tournament) for tournament in tournaments]
 
 
 @router.patch(
@@ -176,26 +147,13 @@ def update_tournament(
     Only fields present in the request are applied, so an explicit ``null``
     region clears the value while an omitted field is untouched.
     """
-    tournament = db.get(Tournament, tournament_id)
-    if tournament is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
-        )
+    tournament = get_or_404(db, Tournament, tournament_id, "Tournament")
 
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
-        if (
-            db.scalar(
-                select(Tournament.id).where(
-                    Tournament.name == payload.name, Tournament.id != tournament_id
-                )
-            )
-            is not None
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="A tournament with this name already exists",
-            )
+        ensure_unique_name(
+            db, Tournament, payload.name, label="tournament", exclude_id=tournament_id
+        )
         tournament.name = payload.name
     if "region" in fields:
         event = schedule.event_of(db, tournament)
@@ -230,16 +188,8 @@ def update_tournament(
 def add_match_to_tournament(
     tournament_id: schemas.Int32, payload: schemas.TournamentAddMatch, db: DbSession
 ) -> schemas.Tournament:
-    tournament = db.get(Tournament, tournament_id)
-    if tournament is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
-        )
-    match = db.get(Match, payload.match_id)
-    if match is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Match not found"
-        )
+    tournament = get_or_404(db, Tournament, tournament_id, "Tournament")
+    match = get_or_404(db, Match, payload.match_id, "Match")
     if match.tournament_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -258,16 +208,8 @@ def add_match_to_tournament(
 def remove_match_from_tournament(
     tournament_id: schemas.Int32, match_id: schemas.Int32, db: DbSession
 ) -> schemas.Tournament:
-    tournament = db.get(Tournament, tournament_id)
-    if tournament is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
-        )
-    match = db.get(Match, match_id)
-    if match is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Match not found"
-        )
+    tournament = get_or_404(db, Tournament, tournament_id, "Tournament")
+    match = get_or_404(db, Match, match_id, "Match")
     if match not in tournament.matches:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -287,11 +229,7 @@ def delete_tournament(tournament_id: schemas.Int32, db: DbSession) -> None:
 
     Users get back what they paid for its qualifying players who aren't known yet.
     """
-    tournament = db.get(Tournament, tournament_id)
-    if tournament is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
-        )
-    draft_service.forget_tournament(db, tournament_id)
+    tournament = get_or_404(db, Tournament, tournament_id, "Tournament")
+    qualifiers.forget_tournament(db, tournament_id)
     db.delete(tournament)
     db.commit()

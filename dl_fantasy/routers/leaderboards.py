@@ -1,18 +1,14 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import User, UserScore, UserTeam, Week
 from dl_fantasy.routers._auth import OptionalUser
+from dl_fantasy.routers._db import DbSession, not_found
 from dl_fantasy.services import weeks
 
 router = APIRouter(prefix="/leaderboards", tags=["leaderboards"])
 
-DbSession = Annotated[Session, Depends(get_db)]
 
 MAX_ROWS = 100
 
@@ -50,9 +46,7 @@ def get_leaderboard(
     )
     if week_id is not None:
         if week_id not in {week.id for week in scored}:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Week not found"
-            )
+            raise not_found("Week")
         query = query.where(UserTeam.week_id == week_id)
 
     rows: list[schemas.LeaderboardRow] = []

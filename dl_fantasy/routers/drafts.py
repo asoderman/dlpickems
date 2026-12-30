@@ -1,23 +1,20 @@
 """Admins changing what someone drafted. Users change their own through ``draft``."""
 
 from collections.abc import Callable
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import UserTeam, UserTeamPlayer
 from dl_fantasy.routers._auth import AdminOnly
-from dl_fantasy.services import draft_service
-from dl_fantasy.services.draft_service import DraftError
+from dl_fantasy.routers._db import DbSession, get_or_404
+from dl_fantasy.services.draft import responses, user_teams
+from dl_fantasy.services.draft.user_teams import DraftError
 
 router = APIRouter(prefix="/drafts", tags=["drafts"], dependencies=[AdminOnly])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _to_schema(team: UserTeam) -> schemas.AdminDraft:
@@ -27,17 +24,13 @@ def _to_schema(team: UserTeam) -> schemas.AdminDraft:
         user_name=team.user.display_name,
         souls=team.souls,
         autofilled=team.autofilled,
-        players=draft_service.user_team_to_schema(team).players,
+        players=responses.user_team_to_schema(team).players,
         score=None if team.score is None else team.score.total,
     )
 
 
 def _change(db: Session, draft_id: int, work: Callable[[UserTeam], None]) -> UserTeam:
-    team = db.get(UserTeam, draft_id)
-    if team is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
-        )
+    team = get_or_404(db, UserTeam, draft_id, "Draft")
     try:
         work(team)
         db.commit()
@@ -82,9 +75,7 @@ def remove_drafted_player(
         _change(
             db,
             draft_id,
-            lambda team: draft_service.take_back(
-                db, team, slot_id, reimburse=reimburse
-            ),
+            lambda team: user_teams.take_back(db, team, slot_id, reimburse=reimburse),
         )
     )
 
@@ -95,9 +86,7 @@ def give_souls(
 ) -> schemas.AdminDraft:
     """Add souls, or take some with a negative amount."""
     return _to_schema(
-        _change(
-            db, draft_id, lambda team: draft_service.give_souls(team, payload.amount)
-        )
+        _change(db, draft_id, lambda team: user_teams.give_souls(team, payload.amount))
     )
 
 

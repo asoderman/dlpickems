@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from dl_fantasy.services.draft_service import DraftError
+from dl_fantasy.services.draft.user_teams import DraftError
 
 ATTEMPTS = 3
 

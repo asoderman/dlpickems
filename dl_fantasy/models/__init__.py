@@ -32,7 +32,7 @@ from dl_fantasy.models.tracking import (
     TournamentTeam,
 )
 from dl_fantasy.models.user import User, UserRole
-from dl_fantasy.models.user_team import UserTeam, UserTeamPlayer
+from dl_fantasy.models.user_team import OfferEntry, UserTeam, UserTeamPlayer
 from dl_fantasy.models.week import DraftSettings, Week
 
 __all__ = [
@@ -49,6 +49,7 @@ __all__ = [
     "Match",
     "MatchCandidate",
     "MatchParticipant",
+    "OfferEntry",
     "Player",
     "PlayerAccount",
     "PlayerMatchStats",

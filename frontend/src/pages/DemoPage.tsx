@@ -125,7 +125,7 @@ function fetchFill(week: string, players: DraftedPlayer[]) {
   })
 }
 
-/** Follows the same rules as `draft_service.py`. */
+/** Follows the same rules as `services/draft/drafting.py`. */
 function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)

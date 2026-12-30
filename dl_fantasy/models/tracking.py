@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
     BigInteger,
     Date,
-    DateTime,
     Enum,
     ForeignKey,
     String,
@@ -56,7 +55,7 @@ class PlayerAccount(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
     account_id: Mapped[int] = mapped_column(BigInteger, unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
 
     player: Mapped[Player] = relationship(back_populates="accounts")
 
@@ -76,8 +75,8 @@ class MatchParticipant(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"))
     account_id: Mapped[int] = mapped_column(BigInteger)
-    side: Mapped[int]
-    hero_id: Mapped[int | None]
+    side: Mapped[int] = mapped_column()
+    hero_id: Mapped[int | None] = mapped_column()
     kills: Mapped[int] = mapped_column(default=0)
     deaths: Mapped[int] = mapped_column(default=0)
     assists: Mapped[int] = mapped_column(default=0)
@@ -108,7 +107,7 @@ class RosterChange(Base):
     to_team_id: Mapped[int | None] = mapped_column(
         ForeignKey("teams.id", ondelete="SET NULL")
     )
-    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    effective_at: Mapped[datetime] = mapped_column()
     source: Mapped[str] = mapped_column(String(16))
 
 
@@ -137,11 +136,11 @@ class EventSchedule(Base):
     )
     # Wall-clock start ("16:00") in `timezone`, so daylight saving is handled.
     start_time: Mapped[str] = mapped_column(String(5))
-    duration_minutes: Mapped[int]
+    duration_minutes: Mapped[int] = mapped_column()
     timezone: Mapped[str] = mapped_column(String(64))
     # The next event that has not been created yet. Its date sets the weekday.
     next_date: Mapped[date] = mapped_column(Date)
-    next_number: Mapped[int]
+    next_number: Mapped[int] = mapped_column()
     active: Mapped[bool] = mapped_column(default=True)
     deadfrag_url: Mapped[str | None] = mapped_column(String(256))
 
@@ -160,12 +159,12 @@ class TournamentEvent(Base):
     )
     region: Mapped[Region] = mapped_column(Enum(Region, values_callable=enum_values))
     # Null for tournaments that aren't one of the weekly Night Shifts.
-    series_number: Mapped[int | None]
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    series_number: Mapped[int | None] = mapped_column()
+    starts_at: Mapped[datetime] = mapped_column()
+    ends_at: Mapped[datetime] = mapped_column()
     # Null falls back to the schedule's page.
     deadfrag_url: Mapped[str | None] = mapped_column(String(256))
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_synced_at: Mapped[datetime | None] = mapped_column()
 
     tournament: Mapped[Tournament] = relationship(passive_deletes=True)
 
@@ -195,13 +194,13 @@ class MatchCandidate(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     valve_match_id: Mapped[int] = mapped_column(BigInteger, unique=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    started_at: Mapped[datetime] = mapped_column(index=True)
     duration_s: Mapped[int] = mapped_column(default=0)
-    winning_side: Mapped[int | None]
+    winning_side: Mapped[int | None] = mapped_column()
     # Trimmed API response, in the shape `import_match_data` accepts.
-    data: Mapped[dict] = mapped_column(JSON)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
     # account id (as text) -> player id, picked for this match only.
-    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    overrides: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[ReviewStatus] = mapped_column(
         Enum(ReviewStatus, values_callable=enum_values), default=ReviewStatus.PENDING
     )
@@ -235,11 +234,11 @@ class ReviewItem(Base):
     )
     # Identifies the suggestion, so a rejected one does not come back.
     key: Mapped[str] = mapped_column(String(128), unique=True)
-    payload: Mapped[dict] = mapped_column(JSON)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     status: Mapped[ReviewStatus] = mapped_column(
         Enum(ReviewStatus, values_callable=enum_values), default=ReviewStatus.PENDING
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
 
 
 class SyncRun(Base):
@@ -248,6 +247,6 @@ class SyncRun(Base):
     __tablename__: str = "sync_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    ok: Mapped[bool]
+    started_at: Mapped[datetime] = mapped_column()
+    ok: Mapped[bool] = mapped_column()
     message: Mapped[str] = mapped_column(Text)

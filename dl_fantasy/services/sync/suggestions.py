@@ -26,7 +26,6 @@ from dl_fantasy.models import (
 from dl_fantasy.services import deadlock_api
 from dl_fantasy.services.accounts import account_review_key
 from dl_fantasy.services.deadlock_api import majority_team
-from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync.candidates import TEAM_PLAYERS, recent
 
 LOOK_BACK = timedelta(days=60)
@@ -64,7 +63,7 @@ def find(db: Session, now: datetime) -> dict[str, tuple[ReviewKind, dict[str, An
     }
     changed_at: dict[int, datetime] = {}
     for change in db.scalars(select(RosterChange)):
-        at = as_utc(change.effective_at)
+        at = change.effective_at
         if change.player_id not in changed_at or at > changed_at[change.player_id]:
             changed_at[change.player_id] = at
 
@@ -79,7 +78,7 @@ def find(db: Session, now: datetime) -> dict[str, tuple[ReviewKind, dict[str, An
     )
 
     for lobby in recent(db, now - LOOK_BACK):
-        started = as_utc(lobby.started_at)
+        started = lobby.started_at
         day = started.astimezone(DAY_ZONE).date()
         sides = deadlock_api.extract_sides(lobby.data)
         for number in (0, 1):

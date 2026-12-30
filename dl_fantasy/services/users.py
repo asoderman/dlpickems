@@ -43,15 +43,16 @@ def remove_admin(db: Session, user: User) -> None:
     """Make an admin a standard user again; they keep their account and teams."""
     other = aliased(User)
     # One statement, so two admins removing each other can't both succeed.
-    result = db.execute(
+    removed = db.scalar(
         update(User)
         .where(
             User.id == user.id,
             exists().where(other.role == UserRole.ADMIN, other.id != user.id),
         )
         .values(role=UserRole.STANDARD)
+        .returning(User.id)
         .execution_options(synchronize_session=False)
     )
     db.commit()
-    if result.rowcount == 0:
+    if removed is None:
         raise LastAdminError("The last admin can't be removed")

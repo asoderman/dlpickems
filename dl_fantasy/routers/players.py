@@ -7,24 +7,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import Player, PlayerAccount, Team
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._db import DbSession, get_or_404, not_found
 from dl_fantasy.routers._retry import retry_if_changed
 from dl_fantasy.services import (
     accounts,
     avatars,
     deletion,
-    draft_service,
     heroes,
     match_history,
     rosters,
     steam_ids,
 )
+from dl_fantasy.services.draft import changes
 
 router = APIRouter(prefix="/players", tags=["players"])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 @router.post(
@@ -35,9 +33,7 @@ DbSession = Annotated[Session, Depends(get_db)]
 )
 def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
     if payload.team_id is not None and db.get(Team, payload.team_id) is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
-        )
+        raise not_found("Team")
     profile_url = (payload.steam_profile_url or "").strip()
     account_id = (
         _resolve_profile_url(profile_url) if profile_url else payload.account_id
@@ -68,17 +64,13 @@ def update_player(
     team_id/account_id clears the value while an omitted field is untouched.
     A new account becomes the main one and earlier accounts stay linked.
     """
-    player = db.get(Player, player_id)
-    if player is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
-        )
+    player = get_or_404(db, Player, player_id, "Player")
 
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
         player.name = payload.name
     since = payload.team_since
-    if since is not None and rosters.as_utc(since) > datetime.now(UTC):
+    if since is not None and since > datetime.now(UTC):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The team date can't be in the future",
@@ -86,16 +78,14 @@ def update_player(
     if "team_id" in fields or since is not None:
         team_id = payload.team_id if "team_id" in fields else player.team_id
         if team_id is not None and db.get(Team, team_id) is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
-            )
+            raise not_found("Team")
         rosters.change_team(
             db,
             player,
             team_id,
-            effective_at=None if since is None else rosters.as_utc(since),
+            effective_at=since,
         )
-        draft_service.drop_absent_players(db, {player.id})
+        changes.drop_absent_players(db, {player.id})
     if "account_id" in fields:
         if payload.account_id is not None and _account_id_taken(
             db, payload.account_id, player_id
@@ -213,11 +203,7 @@ def list_players(db: DbSession) -> list[Player]:
 
 @router.get("/{player_id}", response_model=schemas.Player)
 def get_player(player_id: schemas.Int32, db: DbSession) -> Player:
-    player = db.get(Player, player_id)
-    if player is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
-        )
+    player = get_or_404(db, Player, player_id, "Player")
     return player
 
 

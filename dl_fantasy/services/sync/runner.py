@@ -27,7 +27,6 @@ from dl_fantasy.models import (
     TournamentTeam,
 )
 from dl_fantasy.services import deadlock_api, heroes
-from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync import candidates, schedule, suggestions
 
 logger = logging.getLogger(__name__)
@@ -41,8 +40,7 @@ IDLE_INTERVAL = timedelta(hours=6)
 
 
 def _last_success(db: Session) -> datetime | None:
-    value = db.scalar(select(func.max(SyncRun.started_at)).where(SyncRun.ok))
-    return None if value is None else as_utc(value)
+    return db.scalar(select(func.max(SyncRun.started_at)).where(SyncRun.ok))
 
 
 def _open_events(db: Session, now: datetime) -> list[TournamentEvent]:
@@ -52,7 +50,7 @@ def _open_events(db: Session, now: datetime) -> list[TournamentEvent]:
     because the last search could not have found that account's matches.
     """
     newest_account = {
-        tournament_id: as_utc(created_at)
+        tournament_id: created_at
         for tournament_id, created_at in db.execute(
             select(TournamentTeam.tournament_id, func.max(PlayerAccount.created_at))
             .join(Player, Player.team_id == TournamentTeam.team_id)
@@ -64,12 +62,12 @@ def _open_events(db: Session, now: datetime) -> list[TournamentEvent]:
     return [
         event
         for event in events
-        if now <= as_utc(event.ends_at) + LATE_DATA
+        if now <= event.ends_at + LATE_DATA
         or event.last_synced_at is None
-        or as_utc(event.last_synced_at) < as_utc(event.ends_at)
+        or event.last_synced_at < event.ends_at
         or (
             event.tournament_id in newest_account
-            and as_utc(event.last_synced_at) < newest_account[event.tournament_id]
+            and event.last_synced_at < newest_account[event.tournament_id]
         )
     ]
 
@@ -170,7 +168,7 @@ def _find_matches(db: Session, now: datetime, extra_id: int | None) -> str:
     since = now - HISTORY
     last = _last_success(db)
     newest = db.scalar(select(func.max(PlayerAccount.created_at)))
-    if last is not None and newest is not None and as_utc(newest) <= last:
+    if last is not None and newest is not None and newest <= last:
         since = max(since, last - LATE_DATA)
     ranges = [(since, now)] + [w for w in windows.values() if w[0] < since]
     db.commit()  # don't hold a transaction open during the requests

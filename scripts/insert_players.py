@@ -26,6 +26,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
 
@@ -38,7 +39,7 @@ DEFAULT_JSON = (
 )
 
 
-def _player_fields(entry: object) -> tuple[str, int | None]:
+def _player_fields(entry: str | dict[str, Any]) -> tuple[str, int | None]:
     """Normalize a player entry: either a name string or a {name, account_id}."""
     if isinstance(entry, str):
         return entry, None

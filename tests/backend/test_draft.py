@@ -7,6 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
@@ -21,6 +22,7 @@ from dl_fantasy.models import (
     ItemEffect,
     Match,
     MatchCandidate,
+    OfferEntry,
     Player,
     PlayerMatchStats,
     Region,
@@ -40,7 +42,8 @@ from dl_fantasy.models import (
 )
 from dl_fantasy.routers.items import delete_item
 from dl_fantasy.routers.tournaments import delete_tournament
-from dl_fantasy.services import draft_service, weeks
+from dl_fantasy.services import weeks
+from dl_fantasy.services.draft import changes, drafting, offers, qualifiers, user_teams
 from dl_fantasy.services.sync import schedule
 
 type MakeUser = Callable[[UserRole], TestClient]
@@ -171,13 +174,13 @@ def early(db: Session, clock: Clock) -> Night:
     return Night(db, known=2)
 
 
-def _draft(client: TestClient) -> dict:
+def _draft(client: TestClient) -> dict[str, Any]:
     response = client.get("/api/draft")
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def _post(client: TestClient, action: str, **payload: int) -> dict:
+def _post(client: TestClient, action: str, **payload: int) -> dict[str, Any]:
     response = client.post(f"/api/draft/{action}", json=payload)
     assert response.status_code == 200, response.text
     return response.json()
@@ -189,7 +192,7 @@ def _refused(client: TestClient, action: str, **payload: int) -> str:
     return response.json()["detail"]
 
 
-def _pick(client: TestClient, draft: dict, choice: int = 0) -> dict:
+def _pick(client: TestClient, draft: dict[str, Any], choice: int = 0) -> dict[str, Any]:
     return _post(client, "accept", offer_id=draft["offer_id"], choice=choice)
 
 
@@ -201,12 +204,18 @@ def _set_souls(db: Session, souls: int) -> None:
     db.commit()
 
 
-def _set_offer(db: Session, *entries: dict) -> None:
+def _set_offer(db: Session, *entries: dict[str, Any]) -> None:
     db.expire_all()
     team = db.scalars(select(UserTeam).order_by(UserTeam.id.desc())).first()
     assert team is not None
-    blank = {"player_id": None, "qualifier_id": None, "known_team_ids": []}
-    team.offer = [{**blank, "price": 800, "item_ids": [], **e} for e in entries]
+    blank: dict[str, Any] = {
+        "player_id": None,
+        "qualifier_id": None,
+        "known_team_ids": [],
+        "price": 800,
+        "item_ids": [],
+    }
+    team.offer = [OfferEntry(**{**blank, **entry}) for entry in entries]
     db.commit()
 
 
@@ -226,7 +235,7 @@ def test_first_visit_starts_a_team_with_the_budget(user_client, night: Night):
 def test_prices_are_last_weeks_games_plus_items(db: Session, night: Night):
     plan = weeks.current(db, weeks.now())
     assert plan is not None
-    pool = draft_service.build_pool(db, plan)
+    pool = offers.build_pool(db, plan)
     twice = {p.id for teams in night.teams.values() for p in teams[0].players}
     item_prices = {item.id: item.price for item in pool.items}
 
@@ -234,7 +243,7 @@ def test_prices_are_last_weeks_games_plus_items(db: Session, night: Night):
     for player_id, price in pool.prices.items():
         assert price == (1600 if player_id in twice else 800)
     for _ in range(50):
-        for entry in draft_service.make_offer(pool, set()):
+        for entry in offers.make_offer(pool, set()):
             assert entry["player_id"] is not None
             assert len(entry["item_ids"]) <= 2
             assert entry["price"] == pool.prices[entry["player_id"]] + sum(
@@ -246,7 +255,9 @@ def test_offers_explain_their_prices(
     user_client, admin_client, db: Session, night: Night
 ):
     _draft(user_client)
-    pool = draft_service.build_pool(db, weeks.current(db, weeks.now()))
+    plan = weeks.current(db, weeks.now())
+    assert plan is not None
+    pool = offers.build_pool(db, plan)
     twice = next(id for id, price in pool.prices.items() if price == 1600)
     once = next(id for id, price in pool.prices.items() if price == 800)
     _set_offer(
@@ -286,7 +297,7 @@ def test_players_without_games_cost_the_minimum(db: Session, night: Night):
     plan = weeks.current(db, weeks.now())
     assert plan is not None
 
-    assert draft_service.build_pool(db, plan).prices[newcomer.id] == 800
+    assert offers.build_pool(db, plan).prices[newcomer.id] == 800
 
 
 def test_prices_skip_weeks_without_results(
@@ -303,7 +314,7 @@ def test_prices_skip_weeks_without_results(
     plan = weeks.plans(db)[-1]
     assert plan.starts_on == date(2027, 1, 11)
 
-    assert set(draft_service.build_pool(db, plan).prices.values()) == {800, 1600}
+    assert set(offers.build_pool(db, plan).prices.values()) == {800, 1600}
 
 
 def test_only_this_weeks_teams_are_offered(db: Session, night: Night):
@@ -313,7 +324,7 @@ def test_only_this_weeks_teams_are_offered(db: Session, night: Night):
     plan = weeks.current(db, weeks.now())
     assert plan is not None
 
-    pool = draft_service.build_pool(db, plan)
+    pool = offers.build_pool(db, plan)
 
     assert not pool.prices.keys() & {p.id for p in team.players}
 
@@ -384,7 +395,7 @@ def test_selling_refunds_half_and_keeps_the_offer(
     # They can come up again.
     plan = weeks.current(db, weeks.now())
     assert plan is not None
-    assert player.id in draft_service.build_pool(db, plan).prices
+    assert player.id in offers.build_pool(db, plan).prices
     assert _refused(user_client, "sell", slot_id=drafted["slot_id"]) == (
         "Player is not on your team"
     )
@@ -432,11 +443,11 @@ def test_offers_stay_within_reach(user_client, db: Session, night: Night):
     """Nobody costs more than the user has after selling their whole team."""
     plan = weeks.current(db, weeks.now())
     assert plan is not None
-    pool = draft_service.build_pool(db, plan)
+    pool = offers.build_pool(db, plan)
     for reach in (800, 1600, 3000):
-        offers = [draft_service.make_offer(pool, set(), reach) for _ in range(100)]
-        assert max(e["price"] for offer in offers for e in offer) <= reach
-        assert all(len(offer) == 3 for offer in offers)
+        made = [offers.make_offer(pool, set(), reach) for _ in range(100)]
+        assert max(e["price"] for offer in made for e in offer) <= reach
+        assert all(len(offer) == 3 for offer in made)
 
     # Half of what the drafted player cost counts too, also after selling them.
     _draft(user_client)
@@ -461,13 +472,13 @@ def test_nobody_within_reach_fills_the_team(
     """When everyone played several games, 800 souls may not be enough."""
     draft = _draft(user_client)
     _set_souls(db, 1600)
-    build = draft_service.build_pool
+    build = offers.build_pool
 
-    def expensive(*args) -> draft_service.Pool:
+    def expensive(*args) -> offers.Pool:
         pool = build(*args)
-        return draft_service.Pool(dict.fromkeys(pool.prices, 2400), {}, pool.items)
+        return offers.Pool(dict.fromkeys(pool.prices, 2400), {}, pool.items)
 
-    monkeypatch.setattr(draft_service, "build_pool", expensive)
+    monkeypatch.setattr(drafting, "build_pool", expensive)
     after = _post(user_client, "reroll", offer_id=draft["offer_id"])
     assert (after["souls"], after["autofilled"]) == (800, True)
     assert len(after["team"]["players"]) == 6
@@ -503,7 +514,7 @@ def test_selling_with_few_souls_lets_the_user_decide(
 # --- Corrections by admins ---
 
 
-def _admin_draft(admin_client: TestClient) -> dict:
+def _admin_draft(admin_client: TestClient) -> dict[str, Any]:
     week = admin_client.get("/api/weeks").json()[0]["id"]
     (draft,) = admin_client.get(f"/api/drafts?week_id={week}").json()
     return draft
@@ -618,9 +629,9 @@ def test_qualifying_player_is_offered_while_a_team_is_unknown(
 ):
     plan = weeks.current(db, weeks.now())
     assert plan is not None
-    pool = draft_service.build_pool(db, plan)
+    pool = offers.build_pool(db, plan)
 
-    offered = [e for _ in range(200) for e in draft_service.make_offer(pool, set())]
+    offered = [e for _ in range(200) for e in offers.make_offer(pool, set())]
 
     unknown = [e for e in offered if e["player_id"] is None]
     assert {e["qualifier_id"] for e in unknown} == {t.id for t in early.events.values()}
@@ -637,8 +648,8 @@ def test_qualifying_player_becomes_real_once_the_team_is_known(
         "known_team_ids": [t.id for t in known],
         "item_ids": [1],
     }
+    draft = _draft(user_client)
     for _ in range(3):
-        _draft(user_client)
         _set_offer(db, entry)
         draft = _pick(user_client, _draft(user_client))
     names = [p["name"] for p in draft["team"]["players"]]
@@ -667,7 +678,7 @@ def test_qualifying_player_becomes_real_once_the_team_is_known(
 def test_known_qualifier_is_drafted_normally(db: Session, night: Night):
     plan = weeks.current(db, weeks.now())
     assert plan is not None
-    pool = draft_service.build_pool(db, plan)
+    pool = offers.build_pool(db, plan)
 
     assert pool.qualifiers == {}
     assert night.teams[Region.NA][2].players[0].id in pool.prices
@@ -693,7 +704,7 @@ def test_qualifying_player_offered_before_and_drafted_after_the_qualifier(
     assert after["team"]["players"][0]["team_id"] == third
 
 
-def _qualifying(night: Night, region: Region) -> dict:
+def _qualifying(night: Night, region: Region) -> dict[str, Any]:
     return {
         "qualifier_id": night.events[region].id,
         "known_team_ids": [team.id for team in night.teams[region][:2]],
@@ -1075,20 +1086,18 @@ def test_players_are_hidden_from_others_until_the_lock(
     client: TestClient, user_client, make_user: MakeUser, clock: Clock, night: Night
 ):
     draft = _pick(user_client, _draft(user_client))
-    team, user_id = draft["team"], draft["team"]["user_id"]
+    url = f"/api/user-teams/{draft['team']['id']}"
     other = make_user(UserRole.STANDARD)
-    urls = (f"/api/user-teams/{team['id']}", f"/api/users/{user_id}")
 
-    def seen(viewer: TestClient) -> list[tuple[bool, int]]:
-        shown = [viewer.get(urls[0]).json(), viewer.get(urls[1]).json()]
-        shown[1] = shown[1]["user_teams"][0]
-        return [(t["hidden"], len(t["players"])) for t in shown]
+    def seen(viewer: TestClient) -> tuple[bool, int]:
+        team = viewer.get(url).json()
+        return team["hidden"], len(team["players"])
 
     for viewer in (client, other):
-        assert seen(viewer) == [(True, 0)] * 2
-    assert seen(user_client) == [(False, 1)] * 2
+        assert seen(viewer) == (True, 0)
+    assert seen(user_client) == (False, 1)
     clock.at = EU_START + timedelta(hours=1)
-    assert seen(client) == [(False, 1)] * 2
+    assert seen(client) == (False, 1)
 
 
 # --- Scoring and the leaderboard ---
@@ -1503,24 +1512,24 @@ def test_simultaneous_picks_take_one_player(
         db.add(user)
         db.commit()
         user_id = user.id
-        offer_id = draft_service.get_draft(db, user_id).offer_id
+        offer_id = drafting.get_draft(db, user_id).offer_id
 
-    pay = draft_service._pay
+    pay = drafting._pay
 
     def slowly(team: UserTeam, price: int) -> None:
         # Between checking the offer and using it up.
         time.sleep(0.2)
         pay(team, price)
 
-    monkeypatch.setattr(draft_service, "_pay", slowly)
+    monkeypatch.setattr(drafting, "_pay", slowly)
     start = threading.Barrier(2)
 
     def accept(choice: int) -> bool:
         with Session(engine) as db:
             start.wait()
             try:
-                draft_service.accept(db, user_id, offer_id, choice)
-            except draft_service.DraftError:
+                drafting.accept(db, user_id, offer_id, choice)
+            except user_teams.DraftError:
                 return False
             return True
 
@@ -1547,11 +1556,11 @@ def test_admin_action_starts_over_when_a_user_was_faster(
         db.add(user)
         db.commit()
         user_id = user.id
-        team = draft_service.get_draft(db, user_id)
+        team = drafting.get_draft(db, user_id)
         saved = db.scalars(select(UserTeam)).one()
         saved.offer = [{**entry, "item_ids": [1]} for entry in saved.offer]
         db.commit()
-    forget = draft_service.forget_item
+    forget = changes.forget_item
     calls = 0
 
     def beaten(db: Session, item: Item) -> None:
@@ -1565,7 +1574,7 @@ def test_admin_action_starts_over_when_a_user_was_faster(
                 row.souls -= 800
                 other.commit()
 
-    monkeypatch.setattr(draft_service, "forget_item", beaten)
+    monkeypatch.setattr(changes, "forget_item", beaten)
     try:
         with Session(engine) as db:
             if always:
@@ -1594,12 +1603,12 @@ def test_deleting_a_tournament_while_a_user_sells_its_player(
         user = User(steam_id="drafter")
         db.add(user)
         db.commit()
-        draft_service.get_draft(db, user.id)
+        drafting.get_draft(db, user.id)
         team = db.scalars(select(UserTeam)).one()
         team.roster.append(UserTeamPlayer(price=800, **_qualifying(night, Region.NA)))
         db.commit()
         tournament_id = night.events[Region.NA].id
-    take_back = draft_service.take_back
+    take_back = user_teams.take_back
     sold = False
 
     def beaten(*args, **kwargs) -> None:
@@ -1611,10 +1620,11 @@ def test_deleting_a_tournament_while_a_user_sells_its_player(
                 other.commit()
         take_back(*args, **kwargs)
 
-    monkeypatch.setattr(draft_service, "take_back", beaten)
+    monkeypatch.setattr(qualifiers, "take_back", beaten)
     try:
         with Session(engine) as db:
             delete_tournament(tournament_id=tournament_id, db=db)
+        assert sold
         with Session(engine) as db:
             assert db.get(Tournament, tournament_id) is None
             # They were paid for the sale only, not refunded as well.

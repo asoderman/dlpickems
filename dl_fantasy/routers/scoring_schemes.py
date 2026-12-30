@@ -1,21 +1,17 @@
 """Admin CRUD for scoring schemes (how much each stat is worth)."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import DEFAULT_SCHEME_POINTS, ScoringScheme, Stat
 from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.routers._checks import ensure_unique_name
+from dl_fantasy.routers._db import DbSession, get_or_404
 
 router = APIRouter(prefix="/scoring-schemes", tags=["scoring-schemes"])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _points_from_model(scheme: ScoringScheme) -> dict[Stat, int]:
@@ -80,14 +76,6 @@ def list_schemes(db: DbSession) -> list[schemas.ScoringSchemeSummary]:
     ]
 
 
-@router.get("/{scheme_id}", response_model=schemas.ScoringSchemeSummary)
-def get_scheme(scheme_id: schemas.Int32, db: DbSession) -> schemas.ScoringSchemeSummary:
-    scheme = db.get(ScoringScheme, scheme_id)
-    if scheme is None:
-        raise HTTPException(status_code=404, detail="Scoring scheme not found")
-    return _to_scheme_response(scheme)
-
-
 @router.patch(
     "/{scheme_id}",
     response_model=schemas.ScoringSchemeSummary,
@@ -96,9 +84,7 @@ def get_scheme(scheme_id: schemas.Int32, db: DbSession) -> schemas.ScoringScheme
 def update_scheme(
     scheme_id: schemas.Int32, payload: schemas.ScoringSchemePatch, db: DbSession
 ) -> schemas.ScoringSchemeSummary:
-    scheme = db.get(ScoringScheme, scheme_id)
-    if scheme is None:
-        raise HTTPException(status_code=404, detail="Scoring scheme not found")
+    scheme = get_or_404(db, ScoringScheme, scheme_id, "Scoring scheme")
 
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
@@ -133,9 +119,7 @@ def update_scheme(
     "/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
 def delete_scheme(scheme_id: schemas.Int32, db: DbSession) -> None:
-    scheme = db.get(ScoringScheme, scheme_id)
-    if scheme is None:
-        raise HTTPException(status_code=404, detail="Scoring scheme not found")
+    scheme = get_or_404(db, ScoringScheme, scheme_id, "Scoring scheme")
     if scheme.is_default:
         raise HTTPException(
             status_code=409,

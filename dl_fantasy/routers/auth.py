@@ -4,21 +4,20 @@ import logging
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+from fastapi import APIRouter, Cookie, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import UserRole
 from dl_fantasy.routers._auth import OptionalUser
+from dl_fantasy.routers._db import DbSession
 from dl_fantasy.services import sessions, steam_auth, steam_ids, users
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-DbSession = Annotated[Session, Depends(get_db)]
 SessionToken = Annotated[str | None, Cookie(alias=sessions.COOKIE)]
 
 STATE_PATH = "/api/auth"

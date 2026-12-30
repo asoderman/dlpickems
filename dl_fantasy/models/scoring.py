@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Any, override
 
 from sqlalchemy import JSON, Enum, Float, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -155,7 +155,7 @@ class UserScore(Base):
         ForeignKey("scoring_schemes.id", ondelete="RESTRICT")
     )
     total: Mapped[float] = mapped_column(Float, default=0.0)
-    breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
+    breakdown: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     user_team: Mapped[UserTeam] = relationship(back_populates="score")
 

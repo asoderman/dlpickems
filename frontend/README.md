@@ -8,6 +8,7 @@ npm run dev         # with hot reloading, on http://localhost:5173
 npm run build       # type-check, then build into dist/, which the backend serves
 npm run lint        # oxlint
 npm run typecheck
+npm test            # Vitest, on the files named *.test.ts
 ```
 
 | Where | What |

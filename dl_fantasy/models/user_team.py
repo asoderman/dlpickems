@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, Any, ClassVar, NotRequired, TypedDict, override
 
 from sqlalchemy import (
     JSON,
@@ -96,6 +96,19 @@ class UserTeamPlayer(Base):
         )
 
 
+class OfferEntry(TypedDict):
+    """One player on offer, as stored in ``UserTeam.offer``."""
+
+    # Null for a random qualifying player.
+    player_id: int | None
+    qualifier_id: int | None
+    known_team_ids: list[int]
+    price: int
+    item_ids: list[int]
+    # What each item added to the price; they may cost something else by now.
+    item_prices: NotRequired[list[int]]
+
+
 class UserTeam(Base):
     """The Players a User drafted for one week.
 
@@ -122,14 +135,17 @@ class UserTeam(Base):
     # The souls ran out and the empty places were filled at random. Such a team is
     # final: selling free players would amount to free re-rolls.
     autofilled: Mapped[bool] = mapped_column(default=False)
-    # The players on offer (see ``services/draft_service``). The number goes up with
+    # The players on offer (see ``services/draft/offers``). The number goes up with
     # every new offer, so a request about an older one can be refused.
-    offer: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    offer: Mapped[list[OfferEntry]] = mapped_column(JSON, default=list)
     offer_number: Mapped[int] = mapped_column(default=0)
     # Makes one of two simultaneous changes fail instead of both spending souls.
     version: Mapped[int] = mapped_column()
 
-    __mapper_args__: ClassVar[dict] = {"version_id_col": version}
+    # SQLAlchemy's types don't declare it as a class variable, which it is.
+    __mapper_args__: ClassVar[dict[str, Any]] = {  # pyright: ignore[reportIncompatibleVariableOverride]
+        "version_id_col": version
+    }
 
     week: Mapped[Week | None] = relationship()
     user: Mapped[User] = relationship(back_populates="user_teams", passive_deletes=True)

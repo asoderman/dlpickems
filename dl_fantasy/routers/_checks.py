@@ -1,20 +1,15 @@
 """Small shared validation helpers for the admin routers."""
 
-from typing import Protocol
-
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-
-class _HasName(Protocol):
-    id: int
-    name: str
+from dl_fantasy.models import Item, ScoringScheme, Team, Tournament
 
 
 def ensure_unique_name(
     db: Session,
-    model: type[_HasName],
+    model: type[Item | ScoringScheme | Team | Tournament],
     name: str,
     *,
     label: str,
@@ -22,8 +17,8 @@ def ensure_unique_name(
 ) -> None:
     """Raise 409 if another row of ``model`` already has the name ``name``.
 
-    Called before insert/rename so create/patch don't rely on catching
-    IntegrityError. ``label`` is the human word for the resource (e.g.
+    Called before insert/rename. Should two admins pick the same name at the very
+    same time, the database refuses the second (see ``app.report_conflict``). ``label`` is the human word for the resource (e.g.
     "scoring scheme", "item") used in the 409 detail.
     """
     query = select(model.id).where(model.name == name)

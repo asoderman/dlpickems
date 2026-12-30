@@ -14,11 +14,6 @@ from dl_fantasy.models import Player, RosterChange
 DELETED_TEAM = "deleted_team"
 
 
-def as_utc(value: datetime) -> datetime:
-    """SQLite drops the timezone of the UTC datetimes we store; put it back."""
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
 def change_team(
     db: Session,
     player: Player,
@@ -42,7 +37,7 @@ def change_team(
         for change in db.scalars(
             select(RosterChange).where(RosterChange.player_id == player.id)
         ).all():
-            if as_utc(change.effective_at) >= as_utc(effective_at):
+            if change.effective_at >= effective_at:
                 after_deleted_team |= change.source == DELETED_TEAM
                 db.delete(change)
     if before != team_id:
@@ -77,12 +72,11 @@ def forget_team(db: Session, team_id: int) -> None:
 
 def last_change(db: Session, player_id: int) -> datetime | None:
     """When the player's most recent team change took effect."""
-    value = db.scalar(
+    return db.scalar(
         select(func.max(RosterChange.effective_at)).where(
             RosterChange.player_id == player_id
         )
     )
-    return None if value is None else as_utc(value)
 
 
 class TeamHistory:
@@ -99,8 +93,7 @@ class TeamHistory:
         changes = self._changes.get(player.id)
         if not changes:
             return player.team_id
-        when = as_utc(when)
-        past = [c for c in changes if as_utc(c.effective_at) <= when]
+        past = [c for c in changes if c.effective_at <= when]
         if past:
             return past[-1].to_team_id
         # Before the first change. Joining from no team usually means the player

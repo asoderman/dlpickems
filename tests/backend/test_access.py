@@ -13,7 +13,6 @@ PUBLIC = {
     "GET /api/auth/me",
     "POST /api/auth/logout",
     "GET /api/items",
-    "GET /api/items/{item_id}",
     "GET /api/matches",
     "GET /api/matches/{match_id}",
     "GET /api/players",
@@ -26,7 +25,6 @@ PUBLIC = {
     "POST /api/demo/offer",
     "POST /api/demo/score",
     "GET /api/scoring-schemes",
-    "GET /api/scoring-schemes/{scheme_id}",
     "GET /api/teams",
     "GET /api/teams/details",
     "GET /api/teams/{team_id}",
@@ -34,10 +32,7 @@ PUBLIC = {
     "GET /api/teams/{team_id}/logo",
     "GET /api/teams/{team_id}/matches",
     "GET /api/tournaments",
-    "GET /api/tournaments/{tournament_id}",
-    "GET /api/user-teams",
     "GET /api/user-teams/{user_team_id}",
-    "GET /api/users/{user_id}",
 }
 SIGNED_IN = {
     "GET /api/draft",
@@ -50,7 +45,6 @@ ADMIN = {
     "GET /api/admins",
     "POST /api/admins",
     "DELETE /api/admins/{user_id}",
-    "GET /api/users",
     "GET /api/draft/settings",
     "PATCH /api/draft/settings",
     "GET /api/weeks",
@@ -141,14 +135,3 @@ def test_signed_in_routes(client: TestClient, user_client: TestClient, route: st
 def test_admin_routes(client: TestClient, user_client: TestClient, route: str):
     assert _status(client, route) == 401
     assert _status(user_client, route) == 403
-
-
-def test_public_profile_hides_steam_id_and_role(
-    client: TestClient, admin_client: TestClient
-):
-    me = admin_client.get("/api/auth/me").json()["id"]
-    assert client.get(f"/api/users/{me}").json() == {
-        "id": me,
-        "display_name": "Yoshi",
-        "user_teams": [],
-    }

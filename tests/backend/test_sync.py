@@ -10,6 +10,7 @@ from collections.abc import Generator
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -130,7 +131,7 @@ def _states(db: Session, row: TournamentEvent) -> dict[int, str]:
     }
 
 
-def _lobby(match_id: int, start: datetime, side0, side1, winner=0) -> dict:
+def _lobby(match_id: int, start: datetime, side0, side1, winner=0) -> dict[str, Any]:
     return {
         "match_id": match_id,
         "start_time": start.strftime("%Y-%m-%d %H:%M:%S"),
@@ -177,9 +178,9 @@ def test_upcoming_events_follow_the_weekly_schedule(db: Session):
     ).all()
     assert created == len(events) == 6
     assert [(e.region, e.series_number, e.starts_at) for e in events[:3]] == [
-        (Region.EU, 70, datetime(2027, 1, 6, 21)),
-        (Region.NA, 70, datetime(2027, 1, 7, 0)),
-        (Region.APAC, 8, datetime(2027, 1, 8, 9)),
+        (Region.EU, 70, datetime(2027, 1, 6, 21, tzinfo=UTC)),
+        (Region.NA, 70, datetime(2027, 1, 7, 0, tzinfo=UTC)),
+        (Region.APAC, 8, datetime(2027, 1, 8, 9, tzinfo=UTC)),
     ]
     assert events[0].tournament.name == "Deadlock Night Shift #70 - Europe"
     assert schedule.ensure_upcoming(db, datetime(2026, 12, 26, tzinfo=UTC)) == 0
@@ -222,7 +223,7 @@ def test_skip_week_moves_later_events_too(db: Session):
 
     # #78 goes from Mar 3 to Mar 10, and #79 to Mar 17, after clocks change:
     # both still start at 7pm Eastern.
-    assert [(e.series_number, rosters.as_utc(e.starts_at)) for e in events[:2]] == [
+    assert [(e.series_number, e.starts_at) for e in events[:2]] == [
         (78, datetime(2027, 3, 11, 0, tzinfo=UTC)),
         (79, datetime(2027, 3, 17, 23, tzinfo=UTC)),
     ]
@@ -264,9 +265,7 @@ def test_schedule_edit_moves_upcoming_events(admin_client: TestClient, db: Sessi
 
     assert response.status_code == 200
     db.refresh(upcoming)
-    assert rosters.as_utc(upcoming.starts_at) - rosters.as_utc(before) == timedelta(
-        hours=1
-    )
+    assert upcoming.starts_at - before == timedelta(hours=1)
     assert na.start_time == "20:00"
     bad = admin_client.patch("/api/review/schedules/NA", json={"timezone": "Mars/Base"})
     assert bad.status_code == 422
@@ -664,7 +663,7 @@ def test_roster_move_is_suggested_and_dated(admin_client: TestClient, db: Sessio
     assert not _roster_items(db)
 
 
-def _roster_items(db: Session) -> list[dict]:
+def _roster_items(db: Session) -> list[dict[str, Any]]:
     return [
         payload
         for kind, payload in suggestions.find(db, NOW).values()
@@ -744,7 +743,7 @@ def test_sync_searches_old_events_outside_its_history(db: Session, fake_api):
 
     runner.run(db, NOW + timedelta(days=90))
 
-    window = (rosters.as_utc(row.starts_at), rosters.as_utc(row.ends_at))
+    window = (row.starts_at, row.ends_at)
     assert window in fake_api
     assert list(_states(db, row)) == EVENT_MATCHES
 
@@ -757,7 +756,7 @@ def test_sync_is_due_during_events_and_otherwise_every_six_hours(db: Session, fa
     assert runner.is_due(db, quiet + timedelta(hours=6))
 
     row = schedule.create_event(db, Region.NA, 69, date(2026, 12, 19))
-    assert runner.is_due(db, rosters.as_utc(row.starts_at) + timedelta(minutes=10))
+    assert runner.is_due(db, row.starts_at + timedelta(minutes=10))
 
 
 def test_sync_failure_is_recorded(admin_client: TestClient, db: Session, monkeypatch):
@@ -798,7 +797,7 @@ def test_search_without_results_is_not_an_error(monkeypatch, error: str, empty: 
 def test_each_step_does_only_its_own_work(
     admin_client: TestClient, db: Session, fake_api
 ):
-    def counts():
+    def counts() -> dict[str, Any]:
         return {
             "events": db.scalar(select(func.count(TournamentEvent.id))),
             "lobbies": db.scalar(select(func.count(MatchCandidate.id))),
@@ -887,7 +886,8 @@ def test_team_since_corrects_past_matches(admin_client: TestClient, db: Session)
         assert rosters.TeamHistory(db)(player, NOW) == cloud9
 
     assert cloud9 in (_import(db).team1_id, _import(db).team2_id)
-    late = admin_client.patch(url, json={"team_since": "2999-01-01T00:00:00Z"})
+    url = f"/api/players/{moved[0].id}"
+    late = admin_client.patch(url, json={"team_since": "2099-01-01T00:00:00Z"})
     assert late.status_code == 400
 
 
@@ -945,7 +945,7 @@ def test_match_removed_from_the_tournament_is_not_ready_again(
 ):
     approve = f"/api/review/events/{night.id}/approve"
     admin_client.post(approve, json={"match_ids": [147787526]})
-    match = db.scalar(select(Match))
+    match = db.scalars(select(Match)).one()
     admin_client.delete(f"/api/tournaments/{night.tournament_id}/matches/{match.id}")
 
     db.expire_all()
@@ -1066,11 +1066,11 @@ def test_hand_added_event_does_not_move_the_schedule(db: Session):
 
     assert (na.next_date, na.next_number) == before
     assert schedule.local_date(na, special) == date(2027, 6, 9)
-    first = db.scalar(
+    first = db.scalars(
         select(TournamentEvent).where(
             TournamentEvent.region == Region.NA, TournamentEvent.series_number == 70
         )
-    )
+    ).one()
     schedule.skip_week(db, first, now)
     assert na.next_date == before[0] + timedelta(days=7)
     assert schedule.local_date(na, special) == date(2027, 6, 9)
@@ -1080,7 +1080,7 @@ def test_schedule_edit_keeps_times_set_by_hand(admin_client: TestClient, db: Ses
     today = datetime.now(UTC).date()
     edited = _na_event(db, 998, today + timedelta(days=10))
     plain = _na_event(db, 999, today + timedelta(days=17))
-    edited.starts_at = rosters.as_utc(edited.starts_at) - timedelta(hours=2)
+    edited.starts_at = edited.starts_at - timedelta(hours=2)
     db.commit()
     db.expire_all()
     before = (edited.starts_at, edited.ends_at)
@@ -1155,6 +1155,7 @@ def test_two_searches_at_once_both_succeed(tmp_path, monkeypatch, fake_api, db):
 def test_reinserting_players_respects_later_moves(db: Session):
     path = Path(__file__).parents[2] / "scripts" / "insert_players.py"
     spec = importlib.util.spec_from_file_location("insert_players", path)
+    assert spec is not None and spec.loader is not None
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     cloud9, yfp = _team(db, "Cloud9"), _team(db, "YFP")
@@ -1397,7 +1398,7 @@ def test_other_tournaments_do_not_follow_the_weekly_schedule(
     schedule.skip_week(db, first, now)
     schedule.renumber(db, first, 80, now)
 
-    assert rosters.as_utc(cup.starts_at) == start and cup.series_number is None
+    assert cup.starts_at == start and cup.series_number is None
     with pytest.raises(schedule.ScheduleError):
         schedule.skip_week(db, cup, now)
 
@@ -1549,8 +1550,8 @@ def test_edits_only_change_what_they_name(admin_client: TestClient, db: Session)
     scheme = admin_client.post("/api/scoring-schemes", json={"name": "S"}).json()
     url = f"/api/scoring-schemes/{scheme['id']}"
     admin_client.patch(url, json={"points": {"kills": 8}})
-    admin_client.patch(url, json={"points": {"deaths": -2}})
-    points = admin_client.get(url).json()["points"]
+    patched = admin_client.patch(url, json={"points": {"deaths": -2}})
+    points = patched.json()["points"]
     assert points == {**scheme["points"], "kills": 8, "deaths": -2}
 
 

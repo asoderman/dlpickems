@@ -27,7 +27,6 @@ from dl_fantasy.models import (
     UserTeamPlayer,
     Week,
 )
-from dl_fantasy.services.rosters import as_utc
 
 # How many teams play each Night Shift. The last one comes from a qualifier.
 TEAMS_PER_EVENT = 3
@@ -53,13 +52,13 @@ class WeekPlan:
 
     @property
     def name(self) -> str:
-        first = as_utc(self.events[0].starts_at)
+        first = self.events[0].starts_at
         return f"Week of {first:%B} {first.day}, {first.year}"
 
     @property
     def starts_at(self) -> datetime:
         """When the first region plays, normally Europe."""
-        return as_utc(self.events[0].starts_at)
+        return self.events[0].starts_at
 
     @property
     def locks_at(self) -> datetime:
@@ -67,7 +66,7 @@ class WeekPlan:
 
     @property
     def ends_at(self) -> datetime:
-        return max(as_utc(event.ends_at) for event in self.events)
+        return max(event.ends_at for event in self.events)
 
     @property
     def tournament_ids(self) -> list[int]:
@@ -79,7 +78,7 @@ def now() -> datetime:
 
 
 def monday(when: datetime) -> date:
-    day = as_utc(when).date()
+    day = when.date()
     return day - timedelta(days=day.weekday())
 
 

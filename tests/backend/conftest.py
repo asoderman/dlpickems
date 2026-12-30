@@ -17,6 +17,7 @@ from sqlalchemy.pool import StaticPool
 from dl_fantasy.app import app
 from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
 from dl_fantasy.models import Base, User, UserRole
+from dl_fantasy.routers import demo
 from dl_fantasy.services import avatars, sessions
 
 engine = create_engine(
@@ -70,6 +71,7 @@ def client(database: None) -> Generator[TestClient]:
     yield TestClient(app)
     app.dependency_overrides.clear()
     avatars.clear()
+    demo.rate_limit.reset()
 
 
 @pytest.fixture()

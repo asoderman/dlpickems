@@ -5,20 +5,22 @@ also why it is not checked whether they could afford it.
 """
 
 from datetime import date
-from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import Item
-from dl_fantasy.services import draft_service, scoring, seed, weeks
+from dl_fantasy.routers._db import DbSession
+from dl_fantasy.routers._limits import RateLimit
+from dl_fantasy.services import scoring, seed, weeks
+from dl_fantasy.services.draft import offers, responses, user_teams
 
-router = APIRouter(prefix="/demo", tags=["demo"])
+# Building an offer takes several queries. People click far slower than this.
+rate_limit = RateLimit(120)
 
-DbSession = Annotated[Session, Depends(get_db)]
+router = APIRouter(prefix="/demo", tags=["demo"], dependencies=[Depends(rate_limit)])
 
 
 def _plan(db: Session, starts_on: date | None) -> weeks.WeekPlan:
@@ -29,27 +31,27 @@ def _plan(db: Session, starts_on: date | None) -> weeks.WeekPlan:
     raise HTTPException(status_code=404, detail="There are no results to try yet")
 
 
-def _known_players(pool: draft_service.Pool) -> draft_service.Pool:
+def _known_players(pool: offers.Pool) -> offers.Pool:
     """The week is over, so nobody is still to qualify."""
-    return draft_service.Pool(prices=pool.prices, qualifiers={}, items=pool.items)
+    return offers.Pool(prices=pool.prices, qualifiers={}, items=pool.items)
 
 
 @router.post("/offer", response_model=list[schemas.DraftPlayer])
 def demo_offer(
     payload: schemas.DemoOfferRequest, db: DbSession
 ) -> list[schemas.DraftPlayer]:
-    pool = _known_players(draft_service.build_pool(db, _plan(db, payload.week)))
-    offer = draft_service.make_offer(pool, set(payload.player_ids), payload.reach)
-    return draft_service.offer_to_schema(db, offer)
+    pool = _known_players(offers.build_pool(db, _plan(db, payload.week)))
+    offer = offers.make_offer(pool, set(payload.player_ids), payload.reach)
+    return responses.offer_to_schema(db, offer)
 
 
 @router.post("/fill", response_model=list[schemas.DraftPlayer])
 def demo_fill(payload: schemas.DemoTeam, db: DbSession) -> list[schemas.DraftPlayer]:
     """Free players for the rest of the team."""
-    pool = _known_players(draft_service.build_pool(db, _plan(db, payload.week)))
-    missing = draft_service.MAX_TEAM_SIZE - len(payload.player_ids)
-    entries = draft_service.random_fill(pool, set(payload.player_ids), missing)
-    return draft_service.offer_to_schema(db, entries)
+    pool = _known_players(offers.build_pool(db, _plan(db, payload.week)))
+    missing = user_teams.MAX_TEAM_SIZE - len(payload.player_ids)
+    entries = offers.random_fill(pool, set(payload.player_ids), missing)
+    return responses.offer_to_schema(db, entries)
 
 
 @router.post("/score", response_model=schemas.TestScoreResult)

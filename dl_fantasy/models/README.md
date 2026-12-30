@@ -34,43 +34,46 @@ The data layer of the application.
   scrims; it becomes a Match only when an admin approves it.
 - **ReviewItem** (`tracking.py`) — a suggested account link or roster change.
 - **SyncRun** (`tracking.py`) — the outcome of one search for matches.
-- **User** (`user.py`) — someone using the website. Users have a username and a
-  role (admin or standard).
-- **UserTeam** (`user_team.py`) — a user's fantasy/draft lineup: a collection
-  of Players the user picks. This has nothing to do with a real Team — it's
-  just the user's own selection, and a Player can be picked into several of
-  them.
-- **UserTeamPlayer** (`user_team.py`) — the association object backing a
-  Player on a UserTeam. It records the `price` they were drafted at (null if
-  added another way) and owns the player's per-draft `items` (modifiers), so
-  a drafted player keeps whatever items they were offered and each team can
-  give the same Player a different loadout.
+- **User** (`user.py`) — someone who signed in, identified by their Steam id. Users
+  have a display name (their Steam name) and a role (admin or standard).
+- **UserSession** (`session.py`) — a signed-in browser.
+- **Week** (`week.py`) — a week people drafted for. Which Night Shifts belong to it
+  follows from their dates.
+- **DraftSettings** (`week.py`) — the budget, lock and Twitch channel admins set.
+- **UserTeam** (`user_team.py`) — the Players a User drafted for one Week, the souls
+  they have left and the players on offer. This has nothing to do with a real
+  Team, and a Player can be on any number of them.
+- **UserTeamPlayer** (`user_team.py`) — a drafted Player on a UserTeam, with the
+  `price` they cost and the `items` they came with, so each team can have the same
+  Player with different items. While a region's last team is unknown, it can stand
+  for a "random qualifying player" instead.
 - **ScoringScheme** (`scoring.py`) — an admin-defined set of point values per
   Stat (kills/deaths/assists per unit; damage/healing/net worth per 1k). One
   scheme is marked default.
 - **Item** / **ItemEffect** (`scoring.py`) — a scorable modifier with
   admin-tunable :class:`ItemEffect` rows (a Stat plus a multiplier and/or
   additive per-unit points, which may be negative, e.g. a per-death penalty).
-- **UserScore** (`scoring.py`) — a UserTeam's computed total plus an immutable
-  `breakdown` JSON snapshot for a (tournament, scoring scheme), produced by the
-  scoring engine. Admin *test* scores are never stored.
+- **UserScore** (`scoring.py`) — what a UserTeam scored in its Week: the total and
+  a `breakdown` JSON snapshot per player. Scoring the week again replaces it.
+  Admin *test* scores are never stored.
 
 ## How it fits together
 
 - **Real world:** Teams play Matches; Players belong to Teams; each Player who
   participates in a Match gets a PlayerMatchStats record. Matches belong to a
   Tournament.
-- **Fantasy:** Users create UserTeams and draft Players into them — regardless
-  of which real Team those Players are currently on.
+- **Fantasy:** Users draft one UserTeam per Week from the Players whose Teams play
+  in it. Once its Matches are in, scoring the Week gives every UserTeam a UserScore.
 
 ## Rules enforced at the data level
 
-- Team names are unique; a User can't have two fantasy teams with the same
-  name; a match's in-game id can't be recorded twice; tournament names are
+- Team names are unique; a User has at most one fantasy team per week; a match's in-game id can't be recorded twice; tournament names are
   unique.
 - A team can't play itself — a Match always has two distinct Teams.
 - A Match belongs to at most one Tournament; deleting a Tournament leaves its
   Matches intact (they are unassigned, not deleted).
+- Times are in UTC, also when SQLite, which stores no time zone, gives them back
+  (`UtcDateTime`).
 - Deleting a User removes their fantasy teams. Deleting a Team leaves its
   Players teamless, but is blocked if the Team has match history. Deleting a
   Player removes them from every fantasy lineup and match-record they're in.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Nullable, Select, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
@@ -33,13 +33,13 @@ SUMMARY_OPTIONS = (
 
 def stats_with_participants(
     player_id: int,
-) -> Select[tuple[PlayerMatchStats, Match, MatchParticipant | None]]:
+) -> Select[PlayerMatchStats, Match, MatchParticipant | None]:
     """A player's stats, newest match first, with the match and participant.
 
     Stats don't record the hero or side; the participant they came from does.
     """
     return (
-        select(PlayerMatchStats, Match, MatchParticipant)
+        select(PlayerMatchStats, Match, Nullable(MatchParticipant))
         .join(Match, Match.id == PlayerMatchStats.match_id)
         .outerjoin(
             MatchParticipant,

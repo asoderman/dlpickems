@@ -1,23 +1,21 @@
 """Scoring the weeks people drafted for."""
 
 from datetime import date
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import UserTeam, Week
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._db import DbSession, not_found
 from dl_fantasy.routers._retry import retry_if_changed
-from dl_fantasy.services import draft_service, scoring, seed, weeks
+from dl_fantasy.services import scoring, seed, weeks
+from dl_fantasy.services.draft import qualifiers
 from dl_fantasy.services.weeks import WeekPlan, WeekStatus
 
 router = APIRouter(prefix="/weeks", tags=["weeks"], dependencies=[AdminOnly])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _summary(db: Session, week: Week | None, plan: WeekPlan) -> schemas.WeekSummary:
@@ -72,9 +70,7 @@ def score_week(
     """
     plan = next((p for p in weeks.plans(db) if p.starts_on == starts_on), None)
     if plan is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Week not found"
-        )
+        raise not_found("Week")
     at = weeks.now()
     if weeks.status(db, plan, at) is not WeekStatus.LOCKED:
         raise HTTPException(
@@ -94,7 +90,7 @@ def score_week(
     week = weeks.get_or_create(db, plan)
     # In case players were added to the qualifying team since.
     for tournament_id in plan.tournament_ids:
-        draft_service.resolve_qualifiers(db, tournament_id)
+        qualifiers.resolve(db, tournament_id)
     scoring.score_week(db, week, plan, seed.ensure_default_scheme(db), at)
     if close or not weeks.missing_results(db, plan):
         week.closed = True

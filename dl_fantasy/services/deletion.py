@@ -19,7 +19,8 @@ from dl_fantasy.models import (
     ReviewStatus,
     Team,
 )
-from dl_fantasy.services import accounts, draft_service, rosters
+from dl_fantasy.services import accounts, rosters
+from dl_fantasy.services.draft import changes
 
 
 class TeamInUseError(ValueError):
@@ -47,7 +48,7 @@ def delete_player(db: Session, player: Player) -> None:
         row.manual = False
         matches.append(row.match)
     _forget_suggestions(db, ("player_id",), player.id)
-    draft_service.forget_player(db, player.id)
+    changes.forget_player(db, player.id)
     db.delete(player)
     db.flush()
     # If they were picked by hand, the account goes back to whoever owns it.
@@ -70,7 +71,7 @@ def delete_team(db: Session, team: Team) -> None:
     rosters.forget_team(db, team.id)
     db.delete(team)
     db.flush()
-    draft_service.drop_absent_players(db, player_ids)
+    changes.drop_absent_players(db, player_ids)
 
 
 def _forget_suggestions(db: Session, fields: tuple[str, ...], deleted_id: int) -> None:

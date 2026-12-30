@@ -49,7 +49,8 @@ A React single-page app talks to a FastAPI backend, which keeps everything in SQ
 | Where | What |
 |---|---|
 | `dl_fantasy/routers/` | The API: checks who is asking and what they send, then calls a service |
-| `dl_fantasy/services/` | The rules: drafting, weeks, scoring, signing in through Steam |
+| `dl_fantasy/services/` | The rules: weeks, scoring, team changes, signing in through Steam |
+| `dl_fantasy/services/draft/` | Offers, souls, re-rolls and qualifying players |
 | `dl_fantasy/services/sync/` | Finds matches, Steam accounts and roster moves for admins to review |
 | `dl_fantasy/models/` | The tables, explained in [their own README](dl_fantasy/models/README.md) |
 | `dl_fantasy/schemas.py` | What the API accepts and returns |
@@ -83,11 +84,15 @@ Set `PUBLIC_URL` to the address people open the site at (default
 dev server ends up on port 8000. With an `https://` address, cookies are only sent
 over HTTPS.
 
+The demo needs no account, so each address can ask it for 120 things a minute. Behind a
+proxy, start uvicorn with `--forwarded-allow-ips <the proxy's address>`. Otherwise all
+visitors share one limit.
+
 ## The weekly draft
 
 Everyone drafts one team per week from the players of that week's numbered Night
 Shifts. The rules are on the site (`frontend/src/components/Rules.tsx`) and enforced in
-`dl_fantasy/services/draft_service.py`. What an admin does each week:
+`dl_fantasy/services/draft/`. What an admin does each week:
 
 1. Drafting opens once every event of the week has at least two teams. Last week's
    finalists are entered for you when that week is scored; change them, or add teams,
@@ -107,6 +112,7 @@ prices under **Items**, next to what each item is worth on average.
 
 ```sh
 uv run pytest                              # backend, in memory
+npm test --prefix frontend                 # the frontend's calculations and requests
 npm run build --prefix frontend            # the browser test needs the built site
 uv run playwright install chromium         # once
 uv run pytest tests/e2e                    # in a browser, on a temporary database
@@ -232,14 +238,15 @@ Vite gives these files content-hashed names in `dist/assets/`, and the backend
 serves that folder with `Cache-Control: immutable`. Browsers download them once
 and keep them until a build changes them.
 
-## Lint / format
+## Lint, format and types
 
-Python (ruff) and TypeScript (oxlint):
+Python (ruff, basedpyright) and TypeScript (oxlint):
 
 ```sh
 uv run ruff check .
 uv run ruff format .
+uvx basedpyright --level error         # types
 cd frontend && npm run lint
 ```
 
-`uv run pre-commit install` runs these before every commit.
+`uv run pre-commit install` runs the linters before every commit.

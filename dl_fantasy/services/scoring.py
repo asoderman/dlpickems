@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -117,7 +117,7 @@ class PlayerScore:
     points: dict[str, float] = field(default_factory=dict)
     total: float = 0.0
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "player_id": self.player_id,
             "player_name": self.player_name,
@@ -280,7 +280,7 @@ def score_week(
     )
     results: list[UserScore] = []
     for team in teams:
-        players: list[dict] = []
+        players: list[dict[str, Any]] = []
         for row in team.roster:
             # A qualifying player who is still unknown scores nothing.
             score = _score_with_items(

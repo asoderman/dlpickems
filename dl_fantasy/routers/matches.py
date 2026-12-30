@@ -1,13 +1,10 @@
 """Admin routes for importing and inspecting matches and their per-player stats."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import (
     Match,
     MatchParticipant,
@@ -16,12 +13,11 @@ from dl_fantasy.models import (
     Tournament,
 )
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._db import DbSession, get_or_404, not_found
 from dl_fantasy.services import accounts, deadlock_api, heroes, match_history
 from dl_fantasy.services.sync import candidates
 
 router = APIRouter(prefix="/matches", tags=["matches"])
-
-DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _load_match(db: Session, match_id: int) -> Match:
@@ -40,9 +36,7 @@ def _load_match(db: Session, match_id: int) -> Match:
         )
     )
     if match is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Match not found"
-        )
+        raise not_found("Match")
     return match
 
 
@@ -158,9 +152,7 @@ def assign_participant(
     match = _load_match(db, match_id)
     player = None if payload.player_id is None else db.get(Player, payload.player_id)
     if player is None and payload.player_id is not None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Player not found"
-        )
+        raise not_found("Player")
     try:
         if payload.link and player is not None:
             accounts.link_account(db, player, account_id)
@@ -191,9 +183,7 @@ def set_match_tournament(
         payload.tournament_id is not None
         and db.get(Tournament, payload.tournament_id) is None
     ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
-        )
+        raise not_found("Tournament")
     match.tournament_id = payload.tournament_id
     db.commit()
     return _to_match_response(_load_match(db, match_id))
@@ -204,10 +194,6 @@ def set_match_tournament(
 )
 def delete_match(match_id: schemas.Int32, db: DbSession) -> None:
     """Delete an imported match and its stats. It can be imported again."""
-    match = db.get(Match, match_id)
-    if match is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Match not found"
-        )
+    match = get_or_404(db, Match, match_id, "Match")
     db.delete(match)
     db.commit()

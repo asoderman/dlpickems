@@ -1,6 +1,7 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +23,7 @@ from dl_fantasy.models import (
     Region,
     ScoringScheme,
     Stat,
+    SyncRun,
     Team,
     Tournament,
     User,
@@ -508,7 +510,7 @@ def test_avatar_follows_a_changed_account(
     assert second.headers["location"] == "https://avatars.example/200.jpg"
 
 
-def test_get_user_includes_drafted_players(client: TestClient, db: Session):
+def test_user_team_includes_drafted_players(client: TestClient, db: Session):
     team = UserTeam(name="My Team", user=User(steam_id="drafter"))
     item = Item(name="Glass Cannon")
     team.roster.append(
@@ -517,10 +519,10 @@ def test_get_user_includes_drafted_players(client: TestClient, db: Session):
     db.add(team)
     db.commit()
 
-    response = client.get("/api/users/1")
+    response = client.get("/api/user-teams/1")
 
     assert response.status_code == 200
-    player = response.json()["user_teams"][0]["players"][0]
+    player = response.json()["players"][0]
     assert (player["name"], player["price"]) == ("Zergyy", 800)
     assert [i["name"] for i in player["items"]] == ["Glass Cannon"]
 
@@ -550,8 +552,8 @@ def test_failed_avatar_lookup_is_not_repeated_at_once(
 def _deadlock_match_fixture(
     match_id: int = 149431448,
     start_time: str = "2026-12-06 01:45:07",
-    players: list[dict] | None = None,
-) -> dict:
+    players: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """A lean /v1/matches/metadata response, used without any network."""
     return {
         "match_id": match_id,
@@ -611,8 +613,8 @@ def _create_rostered_players(admin_client: TestClient) -> None:
 def _single_match_fixture(
     match_id: int = 147812257,
     start_time: int = 1796269573,
-    players: list[dict] | None = None,
-) -> dict:
+    players: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """A lean single-match endpoint response (nested under ``match_info``).
 
     Heavy stats (player_damage/player_healing) come from the last entry of the
@@ -712,7 +714,7 @@ def test_import_match_from_single_endpoint_shape(admin_client, monkeypatch, tmp_
 
 def test_fetch_match_metadata_disables_steam_then_falls_back(monkeypatch):
     """Cache-first: request disable_steam=true; on empty players retry live."""
-    calls: list[dict] = []
+    calls: list[dict[str, Any]] = []
 
     class FakeResponse:
         def __init__(self, data):
@@ -721,7 +723,7 @@ def test_fetch_match_metadata_disables_steam_then_falls_back(monkeypatch):
         def raise_for_status(self) -> None:
             return None
 
-        def json(self) -> dict:
+        def json(self) -> dict[str, Any]:
             return self._data
 
     class FakeClient:
@@ -731,9 +733,9 @@ def test_fetch_match_metadata_disables_steam_then_falls_back(monkeypatch):
         def __exit__(self, *args) -> bool:
             return False
 
-        def get(self, url, params=None):
+        def get(self, url: str, params: dict[str, Any]) -> FakeResponse:
             calls.append(params)
-            if (params or {}).get("disable_steam") == "true":
+            if params.get("disable_steam") == "true":
                 return FakeResponse({"match_info": {"players": []}})
             return FakeResponse(
                 {"match_info": {"players": [{"account_id": 1, "team": 0}]}}
@@ -1115,7 +1117,7 @@ def test_import_match_is_idempotent(admin_client: TestClient, monkeypatch, tmp_p
     [(_deadlock_match_fixture(), 2), (_single_match_fixture(149431448), 1)],
 )
 def test_import_match_knows_the_winner(
-    admin_client: TestClient, monkeypatch, tmp_path, data: dict, winner: int
+    admin_client: TestClient, monkeypatch, tmp_path, data: dict[str, Any], winner: int
 ):
     """Without it, a grand final is never decided and the next draft stays closed."""
     _create_rostered_players(admin_client)
@@ -1320,12 +1322,6 @@ def test_create_tournament_invalid_region(admin_client: TestClient):
     )
 
     assert response.status_code == 422
-
-
-def test_get_tournament_not_found(client: TestClient):
-    response = client.get("/api/tournaments/999")
-
-    assert response.status_code == 404
 
 
 def test_patch_tournament_rename_and_region(admin_client: TestClient):
@@ -1647,10 +1643,12 @@ def test_actual_player_score_aggregation(db: Session):
         )
     )
     db.commit()
-    glass_cannon = db.scalar(select(Item).where(Item.name == "Glass Cannon"))
+    glass_cannon = db.scalars(select(Item).where(Item.name == "Glass Cannon")).one()
 
-    scheme = db.scalar(select(ScoringScheme).where(ScoringScheme.is_default.is_(True)))
-    player = db.scalar(select(Player).where(Player.name == "Zergyy"))
+    scheme = db.scalars(
+        select(ScoringScheme).where(ScoringScheme.is_default.is_(True))
+    ).one()
+    player = db.scalars(select(Player).where(Player.name == "Zergyy")).one()
     stats_rows = list(db.scalars(select(PlayerMatchStats)))
     mods = scoring.resolve_modifiers([glass_cannon])
     score = scoring._score_player(player.id, player.name, stats_rows, scheme, mods)
@@ -1704,7 +1702,8 @@ def test_item_icon_round_trip(admin_client: TestClient):
     # An explicit null clears it.
     cleared = admin_client.patch(f"/api/items/{item_id}", json={"icon": None})
     assert cleared.json()["icon"] is None
-    assert admin_client.get(f"/api/items/{item_id}").json()["icon"] is None
+    (saved,) = admin_client.get("/api/items").json()
+    assert saved["icon"] is None
 
 
 def test_item_empty_icon_is_stored_as_none(admin_client: TestClient):
@@ -1717,7 +1716,7 @@ def test_item_empty_icon_is_stored_as_none(admin_client: TestClient):
     assert patched.json()["icon"] is None
 
 
-def test_create_and_get_scheme(admin_client: TestClient):
+def test_create_scheme(admin_client: TestClient):
     response = admin_client.post(
         "/api/scoring-schemes",
         json={
@@ -1737,8 +1736,8 @@ def test_create_and_get_scheme(admin_client: TestClient):
     scheme = schemas.ScoringSchemeSummary.model_validate(response.json())
     assert scheme.points[scheme_points_stat(scheme, "kills")] == 5
 
-    fetched = admin_client.get(f"/api/scoring-schemes/{scheme.id}")
-    assert fetched.status_code == 200
+    listed = admin_client.get("/api/scoring-schemes").json()
+    assert scheme.id in [row["id"] for row in listed]
 
 
 def scheme_points_stat(scheme: schemas.ScoringSchemeSummary, key: str) -> Stat:
@@ -1845,6 +1844,51 @@ def test_frontend_hashed_assets_are_cached_forever(
     assert client.get("/index.html").headers["cache-control"] == "no-cache"
     # Not the page: it can't stand in for a script an older build had.
     assert client.get("/assets/app-old456.js").status_code == 404
+
+
+def test_responses_tell_browsers_what_to_refuse(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "index.html").write_text("<html></html>")
+    monkeypatch.setattr("dl_fantasy.app.FRONTEND_DIST", tmp_path)
+
+    for path in ("/", "/index.html", "/players/1"):
+        policy = client.get(path).headers["content-security-policy"]
+        assert "default-src 'self'" in policy and "unsafe" not in policy
+    for path in ("/", "/api/players", "/api/nothing"):
+        headers = client.get(path).headers
+        assert headers["x-content-type-options"] == "nosniff"
+        assert headers["x-frame-options"] == "DENY"
+
+
+def test_name_taken_at_the_same_moment_is_a_conflict(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    admin_client.post("/api/teams", json={"name": "Cloud9"})
+    # As if the other admin saved right after this one's name was checked.
+    monkeypatch.setattr(
+        "dl_fantasy.routers.teams.ensure_unique_name", lambda *a, **k: None
+    )
+
+    response = admin_client.post("/api/teams", json={"name": "Cloud9"})
+
+    assert response.status_code == 409
+    assert "Reload and try again" in response.json()["detail"]
+    assert len(admin_client.get("/api/teams").json()) == 1
+
+
+def test_times_are_stored_and_read_in_utc(db: Session):
+    kyiv = timezone(timedelta(hours=2))
+    db.add(
+        SyncRun(started_at=datetime(2027, 1, 6, 1, tzinfo=kyiv), ok=True, message="")
+    )
+    db.commit()
+
+    assert db.scalar(select(SyncRun.started_at)) == datetime(2027, 1, 5, 23, tzinfo=UTC)
+    # Compared with times in any zone, and still in UTC in an aggregate.
+    at = SyncRun.started_at == datetime(2027, 1, 6, 1, tzinfo=kyiv)
+    newest = db.scalar(select(func.max(SyncRun.started_at)).where(at))
+    assert newest is not None and newest.utcoffset() == timedelta(0)
 
 
 def test_update_item_effects_keeps_same_stat(admin_client: TestClient):

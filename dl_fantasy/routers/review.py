@@ -1,15 +1,14 @@
 """Admin review queue: event matches, suggestions, schedules and sync status."""
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
-from dl_fantasy.db import get_db
 from dl_fantasy.models import (
     EventSchedule,
     Match,
@@ -25,30 +24,22 @@ from dl_fantasy.models import (
     TournamentTeam,
 )
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._db import DbSession, not_found
 from dl_fantasy.routers._retry import retry_if_changed
 from dl_fantasy.services import (
     accounts,
     deadlock_api,
-    draft_service,
     heroes,
     rosters,
 )
-from dl_fantasy.services.rosters import as_utc
+from dl_fantasy.services.draft import changes
 from dl_fantasy.services.sync import candidates, runner, schedule, suggestions
 
 router = APIRouter(prefix="/review", tags=["review"], dependencies=[AdminOnly])
 
-DbSession = Annotated[Session, Depends(get_db)]
-
 
 def _bad_request(exc: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-
-
-def _not_found(what: str) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail=f"{what} not found"
-    )
 
 
 # --- Sync ---
@@ -57,9 +48,7 @@ def _not_found(what: str) -> HTTPException:
 def _to_sync_status(run: SyncRun | None) -> schemas.SyncStatus:
     if run is None:
         return schemas.SyncStatus()
-    return schemas.SyncStatus(
-        started_at=as_utc(run.started_at), ok=run.ok, message=run.message
-    )
+    return schemas.SyncStatus(started_at=run.started_at, ok=run.ok, message=run.message)
 
 
 @router.get("/sync", response_model=schemas.SyncStatus)
@@ -145,11 +134,11 @@ def update_schedule(
 def _load_event(db: Session, event_id: int) -> TournamentEvent:
     event = db.get(TournamentEvent, event_id)
     if event is None:
-        raise _not_found("Event")
+        raise not_found("Event")
     return event
 
 
-def _summary_fields(db: Session, event: TournamentEvent) -> dict:
+def _summary_fields(db: Session, event: TournamentEvent) -> dict[str, Any]:
     url = event.deadfrag_url
     if url is None and event.series_number is not None:
         url = db.scalar(
@@ -163,11 +152,9 @@ def _summary_fields(db: Session, event: TournamentEvent) -> dict:
         "name": event.tournament.name,
         "region": event.region,
         "series_number": event.series_number,
-        "starts_at": as_utc(event.starts_at),
-        "ends_at": as_utc(event.ends_at),
-        "last_synced_at": (
-            None if event.last_synced_at is None else as_utc(event.last_synced_at)
-        ),
+        "starts_at": event.starts_at,
+        "ends_at": event.ends_at,
+        "last_synced_at": (event.last_synced_at),
         "deadfrag_url": url,
     }
 
@@ -200,7 +187,7 @@ def _to_candidate(
 
     return schemas.Candidate(
         valve_match_id=row.valve_match_id,
-        started_at=as_utc(row.started_at),
+        started_at=row.started_at,
         duration_s=row.duration_s,
         state=review.state,
         notes=review.notes,
@@ -277,8 +264,8 @@ def update_event(
     event_id: schemas.Int32, payload: schemas.EventPatch, db: DbSession
 ) -> schemas.EventDetail:
     event = _load_event(db, event_id)
-    starts_at = as_utc(payload.starts_at or event.starts_at)
-    ends_at = as_utc(payload.ends_at or event.ends_at)
+    starts_at = payload.starts_at or event.starts_at
+    ends_at = payload.ends_at or event.ends_at
     if ends_at <= starts_at:
         raise _bad_request(ValueError("The event must end after it starts"))
     try:
@@ -286,7 +273,7 @@ def update_event(
             schedule.renumber(db, event, payload.series_number, datetime.now(UTC))
     except schedule.ScheduleError as exc:
         raise _bad_request(exc) from None
-    if (starts_at, ends_at) != (as_utc(event.starts_at), as_utc(event.ends_at)):
+    if (starts_at, ends_at) != (event.starts_at, event.ends_at):
         event.starts_at, event.ends_at = starts_at, ends_at
         event.last_synced_at = None  # the new times have not been searched
     if "deadfrag_url" in payload.model_fields_set:
@@ -339,7 +326,7 @@ def _load_candidate(db: Session, valve_match_id: int) -> MatchCandidate:
         select(MatchCandidate).where(MatchCandidate.valve_match_id == valve_match_id)
     )
     if row is None:
-        raise _not_found("Match")
+        raise not_found("Match")
     return row
 
 
@@ -370,7 +357,7 @@ def assign_candidate_account(
     """Name an account's player before import, for this match or for good."""
     row = _load_candidate(db, valve_match_id)
     if account_id not in deadlock_api.extract_sides(row.data):
-        raise _not_found("Account")
+        raise not_found("Account")
     tournament_id = db.scalar(
         select(Match.tournament_id).where(Match.valve_match_id == valve_match_id)
     )
@@ -383,7 +370,7 @@ def assign_candidate_account(
     if payload.player_id is not None:
         player = db.get(Player, payload.player_id)
         if player is None:
-            raise _not_found("Player")
+            raise not_found("Player")
         if payload.link:
             _link(db, player, account_id)
         elif player.id in overrides.values():
@@ -457,7 +444,7 @@ def list_suggestions(db: DbSession) -> list[schemas.Suggestion]:
 def _load_pending(db: Session, item_id: int) -> ReviewItem:
     item = db.get(ReviewItem, item_id)
     if item is None or item.status is not ReviewStatus.PENDING:
-        raise _not_found("Suggestion")
+        raise not_found("Suggestion")
     return item
 
 
@@ -486,7 +473,7 @@ def approve_suggestion(
         to_team = data["to_team_id"]
         if player is None or (to_team is not None and db.get(Team, to_team) is None):
             raise _bad_request(ValueError("That player or team no longer exists"))
-        effective_at = as_utc(datetime.fromisoformat(data["effective_at"]))
+        effective_at = datetime.fromisoformat(data["effective_at"])
         changed_at = rosters.last_change(db, player.id)
         if player.team_id != data["from_team_id"] or (
             changed_at is not None and changed_at >= effective_at
@@ -501,7 +488,7 @@ def approve_suggestion(
         rosters.change_team(
             db, player, to_team, effective_at=effective_at, source="suggestion"
         )
-        draft_service.drop_absent_players(db, {player.id})
+        changes.drop_absent_players(db, {player.id})
     item.status = ReviewStatus.APPROVED
     db.commit()
 
