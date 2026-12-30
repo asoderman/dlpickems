@@ -92,7 +92,9 @@ def offer_to_schema(db: Session, offer: list[OfferEntry]) -> list[schemas.DraftP
             else db.get(Tournament, entry["qualifier_id"])
         )
         region = None if tournament is None else tournament.region
-        items = db.scalars(select(Item).where(Item.id.in_(entry["item_ids"]))).all()
+        items = db.scalars(
+            select(Item).where(Item.id.in_(entry["item_ids"])).order_by(Item.id)
+        ).all()
         result.append(
             schemas.DraftPlayer(
                 choice=choice,

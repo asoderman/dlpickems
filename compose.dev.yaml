@@ -1,0 +1,16 @@
+# PostgreSQL for the backend tests, or to reproduce a problem on the server.
+# Developing doesn't need it. Everything in it is gone once it stops.
+name: dl-fantasy-dev
+
+services:
+  db:
+    image: postgres:17
+    command: postgres -c fsync=off
+    environment:
+      POSTGRES_PASSWORD: dev
+    ports:
+      - 127.0.0.1:5433:5432
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U postgres
+      interval: 1s

@@ -10,7 +10,6 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Date,
-    Enum,
     ForeignKey,
     String,
     Text,
@@ -19,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dl_fantasy.base import Base
-from dl_fantasy.models.enums import enum_values
+from dl_fantasy.models.enums import text_enum
 from dl_fantasy.models.tournament import Region
 
 if TYPE_CHECKING:
@@ -119,9 +118,7 @@ class TeamDetails(Base):
     team_id: Mapped[int] = mapped_column(
         ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True
     )
-    region: Mapped[Region | None] = mapped_column(
-        Enum(Region, values_callable=enum_values)
-    )
+    region: Mapped[Region | None] = mapped_column(text_enum(Region))
     deadfrag_url: Mapped[str | None] = mapped_column(String(256))
 
 
@@ -131,9 +128,7 @@ class EventSchedule(Base):
     __tablename__: str = "event_schedules"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    region: Mapped[Region] = mapped_column(
-        Enum(Region, values_callable=enum_values), unique=True
-    )
+    region: Mapped[Region] = mapped_column(text_enum(Region), unique=True)
     # Wall-clock start ("16:00") in `timezone`, so daylight saving is handled.
     start_time: Mapped[str] = mapped_column(String(5))
     duration_minutes: Mapped[int] = mapped_column()
@@ -157,7 +152,7 @@ class TournamentEvent(Base):
     tournament_id: Mapped[int] = mapped_column(
         ForeignKey("tournaments.id", ondelete="CASCADE"), unique=True
     )
-    region: Mapped[Region] = mapped_column(Enum(Region, values_callable=enum_values))
+    region: Mapped[Region] = mapped_column(text_enum(Region))
     # Null for tournaments that aren't one of the weekly Night Shifts.
     series_number: Mapped[int | None] = mapped_column()
     starts_at: Mapped[datetime] = mapped_column()
@@ -202,7 +197,7 @@ class MatchCandidate(Base):
     # account id (as text) -> player id, picked for this match only.
     overrides: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[ReviewStatus] = mapped_column(
-        Enum(ReviewStatus, values_callable=enum_values), default=ReviewStatus.PENDING
+        text_enum(ReviewStatus), default=ReviewStatus.PENDING
     )
     # The event it was imported for; null while pending.
     event_id: Mapped[int | None] = mapped_column(
@@ -229,14 +224,12 @@ class ReviewItem(Base):
     __tablename__: str = "review_items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[ReviewKind] = mapped_column(
-        Enum(ReviewKind, values_callable=enum_values)
-    )
+    kind: Mapped[ReviewKind] = mapped_column(text_enum(ReviewKind))
     # Identifies the suggestion, so a rejected one does not come back.
     key: Mapped[str] = mapped_column(String(128), unique=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     status: Mapped[ReviewStatus] = mapped_column(
-        Enum(ReviewStatus, values_callable=enum_values), default=ReviewStatus.PENDING
+        text_enum(ReviewStatus), default=ReviewStatus.PENDING
     )
     created_at: Mapped[datetime] = mapped_column(default=_now)
 

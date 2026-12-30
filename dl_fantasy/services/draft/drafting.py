@@ -84,7 +84,9 @@ def _is_available(entry: OfferEntry, pool: Pool) -> bool:
 
 
 def _add(db: Session, team: UserTeam, entry: OfferEntry) -> None:
-    items = db.scalars(select(Item).where(Item.id.in_(entry["item_ids"]))).all()
+    items = db.scalars(
+        select(Item).where(Item.id.in_(entry["item_ids"])).order_by(Item.id)
+    ).all()
     team.roster.append(
         UserTeamPlayer(
             player_id=entry["player_id"],

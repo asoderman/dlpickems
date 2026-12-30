@@ -1,4 +1,6 @@
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Self
 from urllib.parse import parse_qs, parse_qsl, urlsplit
@@ -6,12 +8,12 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from dl_fantasy.db import engine as app_engine
 from dl_fantasy.models import User, UserRole, UserSession
-from dl_fantasy.services import sessions, steam_auth, steam_ids
+from dl_fantasy.services import sessions, steam_auth, steam_ids, users
 
 STEAM_ID = 76561198000000001
 OPENID = "http://specs.openid.net/auth/2.0"
@@ -242,6 +244,27 @@ def test_removing_an_admin_applies_at_once(
     assert last.status_code == 409
     assert first.delete(f"/api/admins/{ids[1]}").status_code == 404
     assert db.get_one(User, ids[0]).role == UserRole.ADMIN
+
+
+def test_admins_removing_each_other_at_once_leaves_one(own_engine: Engine):
+    with Session(own_engine) as db:
+        db.add_all(User(steam_id=str(n), role=UserRole.ADMIN) for n in (1, 2))
+        db.commit()
+    start = threading.Barrier(2)
+
+    def remove(user_id: int) -> bool:
+        with Session(own_engine) as db:
+            user = db.get_one(User, user_id)
+            db.commit()
+            start.wait()
+            try:
+                users.remove_admin(db, user)
+            except users.LastAdminError:
+                return False
+            return True
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(remove, [1, 2])) == [False, True]
 
 
 def test_full_steam_id_is_accepted():

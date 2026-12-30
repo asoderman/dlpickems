@@ -51,8 +51,10 @@ def upgrade() -> None:
     with op.batch_alter_table("tournaments") as table:
         table.alter_column("name", type_=sa.String(128), existing_nullable=False)
         table.alter_column("region", type_=sa.String(4), existing_nullable=True)
-    with op.batch_alter_table("matches", copy_from=matches, recreate="always"):
-        pass
+    # Other databases never had that problem, and can't replace a table in use.
+    if op.get_bind().dialect.name == "sqlite":
+        with op.batch_alter_table("matches", copy_from=matches, recreate="always"):
+            pass
     with op.batch_alter_table("player_match_stats") as table:
         table.alter_column("net_worth", existing_type=sa.Integer(), nullable=False)
     with op.batch_alter_table("tournament_events") as table:

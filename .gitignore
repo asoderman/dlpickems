@@ -27,3 +27,6 @@ htmlcov/
 
 # Personal
 IDEAS.md
+
+# Database backups, on the server
+backups/

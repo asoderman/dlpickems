@@ -63,6 +63,7 @@ export function SiteLayout() {
             </NavLink>
           ))}
           <AccountMenu />
+          <span className="site-menu__version">v{__APP_VERSION__}</span>
         </nav>
       </div>
       <Outlet />

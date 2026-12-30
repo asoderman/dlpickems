@@ -3,11 +3,11 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING, override
 
-from sqlalchemy import Enum, String
+from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dl_fantasy.base import Base
-from dl_fantasy.models.enums import enum_values
+from dl_fantasy.models.enums import text_enum
 
 if TYPE_CHECKING:
     from dl_fantasy.models.user_team import UserTeam
@@ -28,7 +28,7 @@ class User(Base):
     # admins added before they sign in.
     display_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     role: Mapped[UserRole] = mapped_column(
-        Enum(UserRole, values_callable=enum_values),
+        text_enum(UserRole),
         default=UserRole.STANDARD,
     )
 

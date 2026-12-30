@@ -130,6 +130,17 @@
   overflow-wrap: anywhere;
 }
 
+.site-menu__version {
+  padding: 0.5rem 0.75rem 0;
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+/* Keeps it at the bottom while the account above it is still loading. */
+.site-menu__panel > a + .site-menu__version {
+  margin-top: auto;
+}
+
 .site-menu__sign-out {
   align-self: flex-start;
   margin-left: 0.75rem;

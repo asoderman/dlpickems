@@ -43,7 +43,7 @@ def build_pool(db: Session, plan: WeekPlan) -> Pool:
     games = weeks.games_before(db, plan)
     known = weeks.team_ids(db, plan)
     team_at = TeamHistory(db)
-    players = list(db.scalars(select(Player)))
+    players = list(db.scalars(select(Player).order_by(Player.id)))
     prices: dict[int, int] = {}
     for event in plan.events:
         # The teams as they are on the day, also when looking back.

@@ -3,11 +3,11 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING, override
 
-from sqlalchemy import Enum, String
+from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dl_fantasy.base import Base
-from dl_fantasy.models.enums import enum_values
+from dl_fantasy.models.enums import text_enum
 
 if TYPE_CHECKING:
     from dl_fantasy.models.match import Match
@@ -31,9 +31,7 @@ class Tournament(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128), unique=True)
-    region: Mapped[Region | None] = mapped_column(
-        Enum(Region, values_callable=enum_values), nullable=True
-    )
+    region: Mapped[Region | None] = mapped_column(text_enum(Region), nullable=True)
 
     matches: Mapped[list[Match]] = relationship(
         back_populates="tournament", passive_deletes=True

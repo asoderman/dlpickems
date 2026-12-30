@@ -6,18 +6,16 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from dl_fantasy.models import (
-    Base,
     Item,
     ItemEffect,
     Match,
@@ -1501,12 +1499,9 @@ def test_deleted_item_lowers_the_price(
 
 
 def test_simultaneous_picks_take_one_player(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: Clock
+    own_engine: Engine, monkeypatch: pytest.MonkeyPatch, clock: Clock
 ):
-    # A file, so that each thread has its own connection as in the real app.
-    engine = create_engine(f"sqlite:///{tmp_path / 'draft.db'}")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
+    with Session(own_engine) as db:
         Night(db, known=3)
         user = User(steam_id="drafter")
         db.add(user)
@@ -1525,7 +1520,7 @@ def test_simultaneous_picks_take_one_player(
     start = threading.Barrier(2)
 
     def accept(choice: int) -> bool:
-        with Session(engine) as db:
+        with Session(own_engine) as db:
             start.wait()
             try:
                 drafting.accept(db, user_id, offer_id, choice)
@@ -1533,24 +1528,19 @@ def test_simultaneous_picks_take_one_player(
                 return False
             return True
 
-    try:
-        with ThreadPoolExecutor(2) as pool:
-            assert sorted(pool.map(accept, [0, 1])) == [False, True]
-        with Session(engine) as db:
-            (row,) = db.scalars(select(UserTeamPlayer)).all()
-            team = db.scalars(select(UserTeam)).one()
-            assert team.souls == 24000 - (row.price or 0)
-    finally:
-        engine.dispose()
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(accept, [0, 1])) == [False, True]
+    with Session(own_engine) as db:
+        (row,) = db.scalars(select(UserTeamPlayer)).all()
+        team = db.scalars(select(UserTeam)).one()
+        assert team.souls == 24000 - (row.price or 0)
 
 
 @pytest.mark.parametrize("always", [False, True])
 def test_admin_action_starts_over_when_a_user_was_faster(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: Clock, always: bool
+    own_engine: Engine, monkeypatch: pytest.MonkeyPatch, clock: Clock, always: bool
 ):
-    engine = create_engine(f"sqlite:///{tmp_path / 'draft.db'}")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
+    with Session(own_engine) as db:
         Night(db, known=3)
         user = User(steam_id="drafter")
         db.add(user)
@@ -1569,36 +1559,31 @@ def test_admin_action_starts_over_when_a_user_was_faster(
         calls += 1
         forget(db, item)
         if calls == 1 or always:
-            with Session(engine) as other:
+            with Session(own_engine) as other:
                 row = other.scalars(select(UserTeam)).one()
                 row.souls -= 800
                 other.commit()
 
     monkeypatch.setattr(changes, "forget_item", beaten)
-    try:
-        with Session(engine) as db:
-            if always:
-                with pytest.raises(HTTPException) as error:
-                    delete_item(item_id=1, db=db)
-                assert error.value.status_code == 409
-            else:
+    with Session(own_engine) as db:
+        if always:
+            with pytest.raises(HTTPException) as error:
                 delete_item(item_id=1, db=db)
-        with Session(engine) as db:
-            row = db.scalars(select(UserTeam)).one()
-            assert (db.get(Item, 1) is None) == (not always)
-            # The user's change is kept.
-            assert row.souls == team.souls - 800 * (3 if always else 1)
-            assert calls == (3 if always else 2)
-    finally:
-        engine.dispose()
+            assert error.value.status_code == 409
+        else:
+            delete_item(item_id=1, db=db)
+    with Session(own_engine) as db:
+        row = db.scalars(select(UserTeam)).one()
+        assert (db.get(Item, 1) is None) == (not always)
+        # The user's change is kept.
+        assert row.souls == team.souls - 800 * (3 if always else 1)
+        assert calls == (3 if always else 2)
 
 
 def test_deleting_a_tournament_while_a_user_sells_its_player(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: Clock
+    own_engine: Engine, monkeypatch: pytest.MonkeyPatch, clock: Clock
 ):
-    engine = create_engine(f"sqlite:///{tmp_path / 'draft.db'}")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
+    with Session(own_engine) as db:
         night = Night(db, known=2)
         user = User(steam_id="drafter")
         db.add(user)
@@ -1615,19 +1600,16 @@ def test_deleting_a_tournament_while_a_user_sells_its_player(
         nonlocal sold
         if not sold:
             sold = True
-            with Session(engine) as other:
+            with Session(own_engine) as other:
                 other.delete(other.scalars(select(UserTeamPlayer)).one())
                 other.commit()
         take_back(*args, **kwargs)
 
     monkeypatch.setattr(qualifiers, "take_back", beaten)
-    try:
-        with Session(engine) as db:
-            delete_tournament(tournament_id=tournament_id, db=db)
-        assert sold
-        with Session(engine) as db:
-            assert db.get(Tournament, tournament_id) is None
-            # They were paid for the sale only, not refunded as well.
-            assert db.scalars(select(UserTeam)).one().souls == 24000
-    finally:
-        engine.dispose()
+    with Session(own_engine) as db:
+        delete_tournament(tournament_id=tournament_id, db=db)
+    assert sold
+    with Session(own_engine) as db:
+        assert db.get(Tournament, tournament_id) is None
+        # They were paid for the sale only, not refunded as well.
+        assert db.scalars(select(UserTeam)).one().souls == 24000

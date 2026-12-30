@@ -44,7 +44,8 @@ cd frontend && npm run dev                   # frontend only
 
 ## How it is built
 
-A React single-page app talks to a FastAPI backend, which keeps everything in SQLite.
+A React single-page app talks to a FastAPI backend, which keeps everything in SQLite,
+or in PostgreSQL on the server.
 
 | Where | What |
 |---|---|
@@ -56,7 +57,7 @@ A React single-page app talks to a FastAPI backend, which keeps everything in SQ
 | `dl_fantasy/schemas.py` | What the API accepts and returns |
 | `migrations/` | Every change to the tables |
 | `frontend/src/` | The site, with the admin page in `components/admin/` |
-| `scripts/` | Seeding data, adding admins, and the scheduled sync |
+| `scripts/` | Seeding data, adding admins, the scheduled sync, and moving and backing up the server's data |
 
 From a match to the leaderboard:
 
@@ -120,6 +121,16 @@ uv run pytest tests/e2e                    # in a browser, on a temporary databa
 
 No test touches `dl_fantasy.db`.
 
+The server runs PostgreSQL, which is stricter than SQLite. Run the backend tests on it
+too before deploying, above all after adding a migration:
+
+```sh
+docker compose -f compose.dev.yaml up -d --wait
+TEST_DATABASE_URL=postgresql+psycopg://postgres:dev@localhost:5433/postgres \
+  uv run pytest tests/backend
+docker compose -f compose.dev.yaml down
+```
+
 ## Changing the database
 
 The tables only change through migrations. After changing a model:
@@ -133,6 +144,71 @@ Read the generated file before running it. SQLite can't alter a column, so Alemb
 rebuilds the whole table; `migrations/env.py` makes sure that no rows are lost and that
 a failed migration changes nothing. A test fails when the models and the migrations
 disagree.
+
+## Deploying
+
+`compose.yaml` runs three containers: PostgreSQL, the app, and the sync, which looks for
+matches every 10 minutes. Migrations run whenever the app starts. The version at the
+bottom of the site's menu comes from `pyproject.toml`; raise it there (and run `uv lock`)
+before a release.
+
+The server needs Git and Docker, and builds the image itself. The first time, there:
+
+1. Clone the repository. In it, copy [.env.example](.env.example) to `.env` and fill it
+   in.
+2. Build and start everything:
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
+3. Copy the dev database, before anyone signs in. Drafted teams and sign-ins stay
+   behind; users and admins are kept. On the development machine:
+
+   ```sh
+   uv run alembic upgrade head
+   scp dl_fantasy.db <ssh host>:<folder>/dev.db
+   ```
+
+   and then on the server:
+
+   ```sh
+   chmod 644 dev.db
+   docker compose stop sync
+   docker compose run --rm -v ./dev.db:/tmp/dev.db:ro app \
+     python scripts/copy_to_postgres.py /tmp/dev.db
+   docker compose start sync
+   rm dev.db
+   ```
+
+4. Point the reverse proxy at `http://127.0.0.1:8000`, or the `APP_PORT` in `.env`. It
+   has to send `X-Forwarded-For`, or all visitors share one rate limit. nginx also needs
+   `client_max_body_size 2m;` for team logos.
+5. Run `scripts/backup.sh` every night; the line for `crontab -e` is at the top of the
+   script. Backups are on the same server, so copy them somewhere else now and then.
+
+To update:
+
+```sh
+scripts/backup.sh
+git pull
+docker compose up -d --build --wait
+```
+
+To go back, check out the commit from before and run the last command again. If the
+update had migrations, also restore the backup, with that older commit checked out.
+
+To restore a backup, on the server:
+
+```sh
+docker compose stop app sync
+docker compose exec -T db pg_restore -U dl_fantasy -d dl_fantasy \
+  --clean --if-exists --single-transaction < backups/<file>.dump
+docker compose up -d
+```
+
+Other scripts run in the app's container, such as
+`docker compose exec app python scripts/add_admin.py <steam id>`.
 
 ## Loading other data
 
@@ -159,7 +235,7 @@ uv run python scripts/sync.py          # does nothing unless a sync is due
 uv run python scripts/sync.py --force  # run every step now
 ```
 
-To run it automatically, call it every 10 minutes, e.g. with `crontab -e`:
+On the server, the `sync` container runs it. To run it automatically elsewhere, call it every 10 minutes, e.g. with `crontab -e`:
 
 ```cron
 */10 * * * * cd /path/to/dl_fantasy && .venv/bin/python scripts/sync.py

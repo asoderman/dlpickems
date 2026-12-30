@@ -3,11 +3,11 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, override
 
-from sqlalchemy import JSON, Enum, Float, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, Float, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dl_fantasy.base import Base
-from dl_fantasy.models.enums import enum_values
+from dl_fantasy.models.enums import text_enum
 
 if TYPE_CHECKING:
     from dl_fantasy.models.user_team import UserTeam
@@ -90,7 +90,7 @@ class ItemEffect(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"))
-    stat: Mapped[Stat] = mapped_column(Enum(Stat, values_callable=enum_values))
+    stat: Mapped[Stat] = mapped_column(text_enum(Stat))
     multiplier: Mapped[float] = mapped_column(Float, default=1.0)
     add_points: Mapped[float] = mapped_column(Float, default=0.0)
 
@@ -130,6 +130,7 @@ class Item(Base):
         back_populates="item",
         cascade="all, delete-orphan",
         passive_deletes=True,
+        order_by="ItemEffect.id",
     )
 
     @override

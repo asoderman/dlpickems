@@ -85,7 +85,7 @@ class UserTeamPlayer(Base):
     player: Mapped[Player | None] = relationship(back_populates="user_team_players")
     qualifier: Mapped[Tournament | None] = relationship()
     items: Mapped[list[Item]] = relationship(
-        secondary="user_team_player_items", passive_deletes=True
+        secondary="user_team_player_items", passive_deletes=True, order_by="Item.id"
     )
 
     @override

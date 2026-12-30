@@ -60,7 +60,11 @@ def demo_score(payload: schemas.DemoLineup, db: DbSession) -> schemas.TestScoreR
     lineup: list[tuple[int, list[Item]]] = [
         (
             pick.player_id,
-            list(db.scalars(select(Item).where(Item.id.in_(pick.item_ids)))),
+            list(
+                db.scalars(
+                    select(Item).where(Item.id.in_(pick.item_ids)).order_by(Item.id)
+                )
+            ),
         )
         for pick in payload.players
     ]

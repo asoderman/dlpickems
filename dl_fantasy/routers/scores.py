@@ -58,7 +58,9 @@ def test_score(
     for spec in payload.players:
         item_ids = list(dict.fromkeys(spec.item_ids))
         items = (
-            list(db.scalars(select(Item).where(Item.id.in_(item_ids))))
+            list(
+                db.scalars(select(Item).where(Item.id.in_(item_ids)).order_by(Item.id))
+            )
             if item_ids
             else []
         )

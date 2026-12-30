@@ -18,7 +18,7 @@ class Team(Base):
     name: Mapped[str] = mapped_column(String(32), unique=True)
 
     players: Mapped[list[Player]] = relationship(
-        back_populates="team", passive_deletes=True
+        back_populates="team", passive_deletes=True, order_by="Player.id"
     )
     # Joined, as every list of teams shows logos. The image itself is deferred.
     logo: Mapped[TeamLogo | None] = relationship(

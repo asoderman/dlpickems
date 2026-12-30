@@ -20,7 +20,8 @@ url = make_url(DATABASE_URL)
 connect_args = (
     {"check_same_thread": False} if url.drivername.startswith("sqlite") else {}
 )
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+# The check replaces connections that broke because the database was restarted.
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
 
 
 def enable_sqlite_foreign_keys(

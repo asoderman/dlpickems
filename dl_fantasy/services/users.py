@@ -42,7 +42,14 @@ def save_user(
 def remove_admin(db: Session, user: User) -> None:
     """Make an admin a standard user again; they keep their account and teams."""
     other = aliased(User)
-    # One statement, so two admins removing each other can't both succeed.
+    # Two admins removing each other can't both succeed: the second waits here until
+    # the first is done. SQLite ignores this, but only ever has one writer.
+    db.execute(
+        select(User.id)
+        .where(User.role == UserRole.ADMIN)
+        .order_by(User.id)
+        .with_for_update()
+    )
     removed = db.scalar(
         update(User)
         .where(

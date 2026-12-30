@@ -1,0 +1,62 @@
+# The app as it runs on the server. Settings come from .env (see .env.example).
+name: dl-fantasy
+
+x-app: &app
+  image: dl-fantasy:latest
+  build: .
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql+psycopg://dl_fantasy:${POSTGRES_PASSWORD:?}@db/dl_fantasy
+    PUBLIC_URL: ${PUBLIC_URL:?}
+    DEADLOCK_API_KEY: ${DEADLOCK_API_KEY:-}
+    # Whose word to take for a visitor's address: by default anything on Docker's own
+    # networks, which is where a proxy on this machine seems to come from.
+    FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-172.16.0.0/12,192.168.0.0/16}
+  volumes:
+    - seed_data:/app/seed_data
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dl_fantasy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: while it is being set up, it only listens on its socket.
+      test: pg_isready -h 127.0.0.1 -U dl_fantasy
+      interval: 5s
+      start_period: 30s
+
+  app:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Only for a proxy on this machine; Docker would bypass its firewall otherwise.
+      - 127.0.0.1:${APP_PORT:-8000}:8000
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=5)
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+
+  # Looks for new matches. It exits at once when nothing is due.
+  sync:
+    <<: *app
+    init: true
+    command: sh -c "while true; do python scripts/sync.py; sleep 600; done"
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  postgres:
+  seed_data:

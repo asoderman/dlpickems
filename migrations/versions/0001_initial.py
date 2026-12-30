@@ -104,7 +104,7 @@ def upgrade() -> None:
         sa.Column("starts_on", sa.Date(), nullable=False),
         sa.Column("budget", sa.Integer(), nullable=False),
         sa.Column("scored_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("closed", sa.Boolean(), server_default=sa.text("0"), nullable=False),
+        sa.Column("closed", sa.Boolean(), server_default=sa.false(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("starts_on"),
     )

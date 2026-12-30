@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from dl_fantasy.db import SessionLocal
@@ -28,6 +29,7 @@ from dl_fantasy.routers import (
     user_teams,
     weeks,
 )
+from dl_fantasy.routers._db import DbSession
 from dl_fantasy.services import seed
 from dl_fantasy.services.sync import schedule
 
@@ -91,6 +93,13 @@ api.include_router(scores.router)
 api.include_router(weeks.router)
 api.include_router(leaderboards.router)
 api.include_router(review.router)
+
+
+@api.get("/health")
+def health(db: DbSession) -> dict[str, str]:
+    """Whether the app can reach its database. Docker asks this every so often."""
+    db.execute(select(1))
+    return {"status": "ok"}
 
 
 @api.get("/{path:path}", include_in_schema=False)

@@ -46,7 +46,7 @@ class Player(Base):
     )
 
     accounts: Mapped[list[PlayerAccount]] = relationship(
-        back_populates="player", passive_deletes=True
+        back_populates="player", passive_deletes=True, order_by="PlayerAccount.id"
     )
 
     @property

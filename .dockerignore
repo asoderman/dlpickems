@@ -1,0 +1,16 @@
+# Only what the Dockerfile copies; a new file stays out until it is added here.
+*
+!dl_fantasy/
+!frontend/
+!migrations/
+!scripts/
+!seed_data/
+!pyproject.toml
+!uv.lock
+!README.md
+
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/*.db
+**/.env*

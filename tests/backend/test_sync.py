@@ -15,13 +15,12 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import Session
 
 from dl_fantasy.app import app
-from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
+from dl_fantasy.db import get_db
 from dl_fantasy.models import (
     Base,
     Match,
@@ -64,15 +63,9 @@ YFP = {
 C9_LOMEIN = 1871021649
 NOW = datetime(2026, 12, 3, 12, tzinfo=UTC)
 
-engine = create_engine(
-    "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-)
-event.listen(engine, "connect", enable_sqlite_foreign_keys)
-SessionLocal = sessionmaker(bind=engine, autoflush=False)
-
 
 @pytest.fixture()
-def db(monkeypatch, tmp_path) -> Generator[Session]:
+def db(engine: Engine, monkeypatch, tmp_path) -> Generator[Session]:
     """A database with both teams, and no way to reach the network."""
 
     def no_network(*_args, **_kwargs):
@@ -81,7 +74,7 @@ def db(monkeypatch, tmp_path) -> Generator[Session]:
     monkeypatch.setattr(deadlock_api.httpx2, "Client", no_network)
     monkeypatch.setattr(deadlock_api, "SEED_MATCHES_DIR", tmp_path)
     Base.metadata.create_all(bind=engine)
-    with SessionLocal() as session:
+    with Session(engine, autoflush=False) as session:
         for name, roster in (("Cloud9", CLOUD9), ("YFP", YFP)):
             team = Team(name=name)
             session.add(team)
@@ -1124,11 +1117,12 @@ def test_hero_name_failure_does_not_fail_the_search(
     assert db.scalar(select(func.count(MatchCandidate.id))) == len(LOBBIES)
 
 
-def test_two_searches_at_once_both_succeed(tmp_path, monkeypatch, fake_api, db):
+def test_two_searches_at_once_both_succeed(own_engine, monkeypatch, fake_api, db):
     """The second saves after the first has stored the same lobbies."""
-    other = create_engine(f"sqlite:///{tmp_path / 'race.db'}")
-    Base.metadata.create_all(other)
-    with Session(other, autoflush=False) as first, Session(other) as second:
+    with (
+        Session(own_engine, autoflush=False) as first,
+        Session(own_engine) as second,
+    ):
         player = Player(name="Zeno")
         first.add(player)
         first.flush()
@@ -1149,7 +1143,6 @@ def test_two_searches_at_once_both_succeed(tmp_path, monkeypatch, fake_api, db):
 
         assert result.ok and raced
         assert first.scalar(select(func.count(MatchCandidate.id))) == len(LOBBIES)
-    other.dispose()
 
 
 def test_reinserting_players_respects_later_moves(db: Session):

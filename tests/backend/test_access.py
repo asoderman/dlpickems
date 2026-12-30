@@ -12,6 +12,7 @@ PUBLIC = {
     "GET /api/auth/login",
     "GET /api/auth/me",
     "POST /api/auth/logout",
+    "GET /api/health",
     "GET /api/items",
     "GET /api/matches",
     "GET /api/matches/{match_id}",

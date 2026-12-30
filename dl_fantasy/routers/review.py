@@ -398,12 +398,14 @@ def _link(db: Session, player: Player, account_id: int) -> None:
 @router.get("/suggestions", response_model=list[schemas.Suggestion])
 def list_suggestions(db: DbSession) -> list[schemas.Suggestion]:
     """Pending suggestions, strongest account matches first."""
-    players = list(db.scalars(select(Player)))
+    players = list(db.scalars(select(Player).order_by(Player.id)))
     player_names = {player.id: player.name for player in players}
     team_names = {team.id: team.name for team in db.scalars(select(Team))}
     result = []
     for item in db.scalars(
-        select(ReviewItem).where(ReviewItem.status == ReviewStatus.PENDING)
+        select(ReviewItem)
+        .where(ReviewItem.status == ReviewStatus.PENDING)
+        .order_by(ReviewItem.id)
     ):
         data = item.payload
         if item.kind is ReviewKind.ACCOUNT:
