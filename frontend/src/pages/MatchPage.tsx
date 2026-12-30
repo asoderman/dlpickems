@@ -65,7 +65,21 @@ export function MatchPage() {
         <TeamLogo url={match.team2_logo_url} />
         {match.team2_name}
       </h1>
-      <p className="site-page__subtitle">{details.join(' · ')}</p>
+      <p className="site-page__subtitle">
+        {details.join(' · ')}
+        {match.valve_match_id !== null && (
+          <>
+            {' · '}
+            <a
+              href={`https://statlocker.gg/match/${match.valve_match_id}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View on Statlocker <span aria-hidden="true">{'\u2197\uFE0E'}</span>
+            </a>
+          </>
+        )}
+      </p>
       {teams.map((team, side) => {
         const rows = match.participants
           .filter((row) => row.side === side)
