@@ -3,7 +3,6 @@ name: dl-fantasy
 
 x-app: &app
   image: dl-fantasy:latest
-  build: .
   restart: unless-stopped
   environment:
     DATABASE_URL: postgresql+psycopg://dl_fantasy:${POSTGRES_PASSWORD:?}@db/dl_fantasy
@@ -32,6 +31,7 @@ services:
 
   app:
     <<: *app
+    build: .
     depends_on:
       db:
         condition: service_healthy
@@ -51,6 +51,8 @@ services:
   # Looks for new matches. It exits at once when nothing is due.
   sync:
     <<: *app
+    # Built by the app above. Building it here too would make the two collide.
+    pull_policy: never
     init: true
     command: sh -c "while true; do python scripts/sync.py; sleep 600; done"
     depends_on:
