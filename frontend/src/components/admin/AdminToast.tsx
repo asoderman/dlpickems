@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { AdminStatus } from './error'
+import type { AdminStatus } from './status'
 
 const OK_MS = 3500
 

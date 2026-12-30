@@ -1,31 +1,71 @@
-# dl-fantasy
+# DLNS Pick'ems
 
-Fantasy leagues for deadlock tournaments.
+Fantasy drafts for Deadlock Night Shift. Every week you spend your souls on a team of six
+pros, equip them with items that change how they score, and climb the leaderboard with
+what they do in their matches.
 
-## Setup
+![Drafting a team: three players to choose from, each with a price in souls and their items](frontend/src/assets/draft-screenshot.webp)
 
-Requires [uv](https://docs.astral.sh/uv/) and Node.js (for the frontend).
+- **Draft like in Street Brawl** Three random players are on offer at a time. Pick one,
+  pay to re-roll, or sell someone for half their price.
+- **Real results.** Matches come from [deadlock-api.com](https://deadlock-api.com) and
+  wait for an admin's approval before they count.
+- **Try it without an account.** The demo drafts for a week that was already played,
+  and scores your team at once.
+
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/) and Node.js 22.12 or newer.
 
 ```sh
-uv sync          # create .venv and install the package + dev deps
-pre-commit install  # install git hooks (lint/format)
+uv sync                                # the backend, in .venv
+uv run python scripts/seed_demo.py     # real teams and results to play with
+uv run dev                             # build and start everything
 ```
 
-## Run the full stack
+Then open http://localhost:8000 and choose **Try a demo draft**, or sign in through
+Steam to draft for the coming week.
+
+`uv run dev` installs and builds the frontend, updates the database, and starts two
+servers:
+
+- http://localhost:8000: the backend (FastAPI), which also serves the built frontend.
+  It reloads when Python files change. The API is under `/api`, documented at `/docs`.
+- http://localhost:5173: the Vite dev server, for hot reloading while working on the
+  frontend. It forwards `/api` to the backend.
+
+To run them separately:
 
 ```sh
-uv run dev
+uv run alembic upgrade head                  # create or update the database
+uv run uvicorn dl_fantasy.app:app --reload   # backend only
+cd frontend && npm run dev                   # frontend only
 ```
 
-This installs the frontend dependencies, type-checks and builds the frontend,
-then starts both servers:
+## How it is built
 
-- Backend: http://localhost:8000 (FastAPI, auto-reload; API routes are under `/api`)
-- Frontend: http://localhost:5173 (Vite dev server, proxied to the API)
+A React single-page app talks to a FastAPI backend, which keeps everything in SQLite.
 
-The backend also serves the built frontend at http://localhost:8000, so the
-app is reachable from a single URL (the Vite dev server on 5173 is for
-hot-reload during development).
+| Where | What |
+|---|---|
+| `dl_fantasy/routers/` | The API: checks who is asking and what they send, then calls a service |
+| `dl_fantasy/services/` | The rules: drafting, weeks, scoring, signing in through Steam |
+| `dl_fantasy/services/sync/` | Finds matches, Steam accounts and roster moves for admins to review |
+| `dl_fantasy/models/` | The tables, explained in [their own README](dl_fantasy/models/README.md) |
+| `dl_fantasy/schemas.py` | What the API accepts and returns |
+| `migrations/` | Every change to the tables |
+| `frontend/src/` | The site, with the admin page in `components/admin/` |
+| `scripts/` | Seeding data, adding admins, and the scheduled sync |
+
+From a match to the leaderboard:
+
+1. The sync saves private lobbies in which known accounts played during a Night Shift.
+2. An admin approves the real matches, which records every player's stats.
+3. Scoring a week multiplies those stats by the scoring scheme and each player's items,
+   and stores the total with a breakdown.
+
+Every route's access level (public, signed in or admin) is listed in
+`tests/backend/test_access.py`, which fails for a route that isn't.
 
 ## Accounts
 
@@ -74,17 +114,24 @@ uv run pytest tests/e2e                    # in a browser, on a temporary databa
 
 No test touches `dl_fantasy.db`.
 
-## Run pieces separately
+## Changing the database
+
+The tables only change through migrations. After changing a model:
 
 ```sh
-uv run uvicorn dl_fantasy.app:app --reload   # backend only
-cd frontend && npm run dev                   # frontend only
+uv run alembic revision --autogenerate --rev-id 0003 -m "Add player nicknames"
+uv run alembic upgrade head
 ```
 
-## Seed player data
+Read the generated file before running it. SQLite can't alter a column, so Alembic
+rebuilds the whole table; `migrations/env.py` makes sure that no rows are lost and that
+a failed migration changes nothing. A test fails when the models and the migrations
+disagree.
 
-Generate a roster JSON file from a saved Liquipedia page, then load it into the
-database:
+## Loading other data
+
+To start from your own rosters instead of the demo's, generate a JSON file from a saved
+Liquipedia page and load it:
 
 ```sh
 uv run python scripts/fetch_liquipedia.py <path-to-html-file>
@@ -98,8 +145,8 @@ See the docstring in each script for more details.
 `scripts/sync.py` finds Deadlock Night Shift matches on
 [deadlock-api.com](https://deadlock-api.com), creates upcoming events, and suggests
 Steam account links and roster changes. The **Review** tab has a separate button for
-each of those steps; the script runs all of them. Everything waits in the admin **Review** tab until an admin
-approves it.
+each of those steps; the script runs all of them. Everything waits there until an
+admin approves it.
 
 ```sh
 uv run python scripts/sync.py          # does nothing unless a sync is due
@@ -185,12 +232,6 @@ Vite gives these files content-hashed names in `dist/assets/`, and the backend
 serves that folder with `Cache-Control: immutable`. Browsers download them once
 and keep them until a build changes them.
 
-## Test
-
-```sh
-uv run pytest
-```
-
 ## Lint / format
 
 Python (ruff) and TypeScript (oxlint):
@@ -200,3 +241,5 @@ uv run ruff check .
 uv run ruff format .
 cd frontend && npm run lint
 ```
+
+`uv run pre-commit install` runs these before every commit.

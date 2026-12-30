@@ -1,8 +1,4 @@
-"""Tables behind the automated admin process (see ``services/sync``).
-
-Everything here lives in its own table on purpose: tables are still created with
-``create_all``, which adds missing tables but never alters existing ones.
-"""
+"""Tables behind the automated admin process (see ``services/sync``)."""
 
 from __future__ import annotations
 
@@ -151,12 +147,7 @@ class EventSchedule(Base):
 
 
 class TournamentEvent(Base):
-    """When a Tournament takes place: only lobbies in this window are considered.
-
-    Weekly Night Shifts are numbered. Other tournaments aren't, but the column can't
-    become nullable without migrations, so they store ``-tournament_id``, which is
-    unique as well. Read ``number`` rather than ``series_number`` to tell.
-    """
+    """When a Tournament takes place: only lobbies in this window are considered."""
 
     __tablename__: str = "tournament_events"
     __table_args__: tuple[UniqueConstraint, ...] = (
@@ -168,7 +159,8 @@ class TournamentEvent(Base):
         ForeignKey("tournaments.id", ondelete="CASCADE"), unique=True
     )
     region: Mapped[Region] = mapped_column(Enum(Region, values_callable=enum_values))
-    series_number: Mapped[int]
+    # Null for tournaments that aren't one of the weekly Night Shifts.
+    series_number: Mapped[int | None]
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Null falls back to the schedule's page.
@@ -176,10 +168,6 @@ class TournamentEvent(Base):
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     tournament: Mapped[Tournament] = relationship(passive_deletes=True)
-
-    @property
-    def number(self) -> int | None:
-        return self.series_number if self.series_number > 0 else None
 
 
 class TournamentTeam(Base):

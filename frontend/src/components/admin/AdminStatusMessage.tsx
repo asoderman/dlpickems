@@ -1,4 +1,4 @@
-import type { AdminStatus } from './error'
+import type { AdminStatus } from './status'
 
 /** Render an admin operation status (ok/error) or nothing when null. */
 export function AdminStatusMessage({ status }: { status: AdminStatus | null }) {

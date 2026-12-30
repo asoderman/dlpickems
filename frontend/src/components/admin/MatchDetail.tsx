@@ -1,8 +1,8 @@
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type { Match, ParticipantAssign, Player, PlayerMatchStats } from '../../types'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { ParticipantTable } from './ParticipantTable'
-import { send } from './request'
 import type { RunAction } from './useAdminAction'
 
 const statsColumns: AdminTableColumn<PlayerMatchStats>[] = [

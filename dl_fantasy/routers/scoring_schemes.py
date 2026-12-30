@@ -81,7 +81,7 @@ def list_schemes(db: DbSession) -> list[schemas.ScoringSchemeSummary]:
 
 
 @router.get("/{scheme_id}", response_model=schemas.ScoringSchemeSummary)
-def get_scheme(scheme_id: int, db: DbSession) -> schemas.ScoringSchemeSummary:
+def get_scheme(scheme_id: schemas.Int32, db: DbSession) -> schemas.ScoringSchemeSummary:
     scheme = db.get(ScoringScheme, scheme_id)
     if scheme is None:
         raise HTTPException(status_code=404, detail="Scoring scheme not found")
@@ -94,7 +94,7 @@ def get_scheme(scheme_id: int, db: DbSession) -> schemas.ScoringSchemeSummary:
     dependencies=[AdminOnly],
 )
 def update_scheme(
-    scheme_id: int, payload: schemas.ScoringSchemePatch, db: DbSession
+    scheme_id: schemas.Int32, payload: schemas.ScoringSchemePatch, db: DbSession
 ) -> schemas.ScoringSchemeSummary:
     scheme = db.get(ScoringScheme, scheme_id)
     if scheme is None:
@@ -109,10 +109,14 @@ def update_scheme(
     if "points" in fields and payload.points is not None:
         # Stats left out keep their value.
         scheme.points = {**scheme.points, **_points_to_json(payload.points)}
-    if "is_default" in fields and payload.is_default is not None:
-        scheme.is_default = payload.is_default
-        if payload.is_default:
-            _unset_default(db, keep_id=scheme.id)
+    if payload.is_default:
+        scheme.is_default = True
+        _unset_default(db, keep_id=scheme.id)
+    elif payload.is_default is False and scheme.is_default:
+        # Without a default, the next week would be scored under some other scheme.
+        raise HTTPException(
+            status_code=409, detail="Make another scheme the default instead"
+        )
 
     try:
         db.commit()
@@ -128,7 +132,7 @@ def update_scheme(
 @router.delete(
     "/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
-def delete_scheme(scheme_id: int, db: DbSession) -> None:
+def delete_scheme(scheme_id: schemas.Int32, db: DbSession) -> None:
     scheme = db.get(ScoringScheme, scheme_id)
     if scheme is None:
         raise HTTPException(status_code=404, detail="Scoring scheme not found")

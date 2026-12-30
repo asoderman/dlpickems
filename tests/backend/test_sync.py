@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, func, select, text
+from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -23,7 +23,6 @@ from dl_fantasy.app import app
 from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
 from dl_fantasy.models import (
     Base,
-    EventSchedule,
     Match,
     MatchCandidate,
     MatchParticipant,
@@ -854,30 +853,6 @@ def test_suggestions_survive_a_steam_name_failure(
     assert admin_client.get("/api/review/suggestions").json() == before
 
 
-def test_prepare_upgrades_an_older_database(db: Session):
-    """Existing accounts are copied and past matches gain their participants."""
-    match = _import(db)
-    before = sorted(
-        (s.player_id, s.kills, s.net_worth) for s in match.player_match_stats
-    )
-    for row in [*db.scalars(select(PlayerAccount)), *match.participants]:
-        db.delete(row)
-    db.commit()
-    data = next(m for m in LOBBIES if m["match_id"] == match.valve_match_id)
-    deadlock_api.save_match_cache(match.valve_match_id, data)
-
-    runner.prepare(db)
-    runner.prepare(db)
-
-    db.expire_all()
-    assert db.scalar(select(func.count(PlayerAccount.id))) == 8
-    assert len(match.participants) == 12
-    assert before == sorted(
-        (s.player_id, s.kills, s.net_worth) for s in match.player_match_stats
-    )
-    assert db.scalar(select(func.count(EventSchedule.id))) == 3
-
-
 # --- Fixes from review ---
 
 
@@ -931,56 +906,6 @@ def test_change_team_keeps_history_before_the_date(db: Session):
         cloud9,
         cloud9,
     ]
-
-
-def test_prepare_keeps_stats_from_an_account_no_longer_linked(db: Session):
-    match = _import(db)
-    zeno = _player(db, "Zeno")
-    before = {s.player_id: s.net_worth for s in match.player_match_stats}
-    data = next(m for m in LOBBIES if m["match_id"] == match.valve_match_id)
-    deadlock_api.save_match_cache(match.valve_match_id, data)
-    for row in match.participants:
-        db.delete(row)
-    # As in the old app: the account was replaced after the import.
-    db.delete(zeno.accounts[0])
-    zeno.account_id = 42
-    db.commit()
-    db.expire_all()
-
-    runner.prepare(db)
-
-    db.expire_all()
-    assert {s.player_id: s.net_worth for s in match.player_match_stats} == before
-    row = next(p for p in match.participants if p.account_id == CLOUD9["Zeno"])
-    assert row.manual and row.player_id == zeno.id
-
-
-def test_prepare_leaves_a_match_whose_stats_it_cannot_place(db: Session):
-    match = _import(db)
-    data = next(m for m in LOBBIES if m["match_id"] == match.valve_match_id)
-    deadlock_api.save_match_cache(match.valve_match_id, data)
-    for row in match.participants:
-        db.delete(row)
-    match.player_match_stats[0].kills = 999
-    db.commit()
-    count = len(match.player_match_stats)
-    db.expire_all()
-
-    runner.prepare(db)
-
-    db.expire_all()
-    assert len(match.player_match_stats) == count and not match.participants
-    assert max(s.kills for s in match.player_match_stats) == 999
-
-
-def test_prepare_renames_the_old_region(db: Session):
-    db.execute(text("INSERT INTO tournaments (name, region) VALUES ('Old', 'OCE')"))
-    db.commit()
-
-    runner.prepare(db)
-
-    old = db.scalar(select(Tournament).where(Tournament.name == "Old"))
-    assert old is not None and old.region is Region.APAC
 
 
 def test_outdated_roster_suggestion_is_refused(admin_client: TestClient, db: Session):
@@ -1433,7 +1358,7 @@ def test_start_time_of_a_night_shift_added_by_name(
     assert admin_client.post("/api/tournaments", json=body).status_code == 201
 
     event_row = db.scalar(select(TournamentEvent))
-    assert event_row is not None and event_row.number == 50
+    assert event_row is not None and event_row.series_number == 50
 
 
 def test_start_time_needs_a_region(admin_client: TestClient):
@@ -1472,7 +1397,7 @@ def test_other_tournaments_do_not_follow_the_weekly_schedule(
     schedule.skip_week(db, first, now)
     schedule.renumber(db, first, 80, now)
 
-    assert rosters.as_utc(cup.starts_at) == start and cup.number is None
+    assert rosters.as_utc(cup.starts_at) == start and cup.series_number is None
     with pytest.raises(schedule.ScheduleError):
         schedule.skip_week(db, cup, now)
 

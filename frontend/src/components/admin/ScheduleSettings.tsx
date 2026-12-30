@@ -1,11 +1,11 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import type { EventSchedule, EventSummary, Region } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { AdminStatusMessage } from './AdminStatusMessage'
-import type { AdminStatus } from './error'
+import { errorStatus, type AdminStatus } from './status'
 import { REGION_OPTIONS } from './regions'
-import { errorStatus, send } from './request'
 
 /** The weekly slot for each region, and a form for adding a past event. */
 export function ScheduleSettings({

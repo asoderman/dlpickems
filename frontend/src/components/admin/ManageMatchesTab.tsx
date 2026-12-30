@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type { Match, MatchSummary, Player, TournamentSummary } from '../../types'
 import { AdminField } from './AdminField'
@@ -8,7 +9,6 @@ import { DeleteButton } from './DeleteButton'
 import { InlineSelect } from './InlineSelect'
 import { MatchDetail } from './MatchDetail'
 import { matchSummaryColumns } from './MatchSummaryColumns'
-import { send } from './request'
 import { useAdminAction } from './useAdminAction'
 
 const NO_TOURNAMENT = 'none'

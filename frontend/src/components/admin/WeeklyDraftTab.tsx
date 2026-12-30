@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { formatNumber } from '../../format'
 import { useListFetch } from '../../hooks/useFetch'
 import type { DraftSettings, WeekSummary } from '../../types'
@@ -6,7 +7,6 @@ import { AdminField } from './AdminField'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { AdminToast } from './AdminToast'
 import { DeleteButton } from './DeleteButton'
-import { send } from './request'
 import { formatTime } from './time'
 import { useAdminAction } from './useAdminAction'
 

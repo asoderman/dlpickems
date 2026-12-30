@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { apiFetch } from '../../api'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import { statLabel } from '../../itemEffects'
 import type {
@@ -13,7 +13,7 @@ import type {
 import { AdminSelect } from './AdminSelect'
 import { AdminStatusMessage } from './AdminStatusMessage'
 import { AdminTable, type AdminTableColumn } from './AdminTable'
-import { readError, type AdminStatus } from './error'
+import { errorStatus, type AdminStatus } from './status'
 
 const SLOTS = 6
 
@@ -105,23 +105,18 @@ export function TestScoringTab() {
     }
     setBusy(true)
     try {
-      const response = await apiFetch('/scores/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      setResult(
+        await send<TestScoreResult>('POST', '/scores/test', {
           scheme_id: schemeId === '' ? null : Number(schemeId),
           tournament_id: tournamentId === '' ? null : Number(tournamentId),
           match_ids: [...selectedMatchIds],
           players: lineup,
         }),
-      })
-      if (response.ok) {
-        setResult((await response.json()) as TestScoreResult)
-        setStatus(null)
-      } else {
-        setResult(null)
-        setStatus({ kind: 'error', text: await readError(response) })
-      }
+      )
+      setStatus(null)
+    } catch (error) {
+      setResult(null)
+      setStatus(errorStatus(error))
     } finally {
       setBusy(false)
     }

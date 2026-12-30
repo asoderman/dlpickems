@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 
-from dl_fantasy.db import SessionLocal, create_tables
+from dl_fantasy.db import SessionLocal
 from dl_fantasy.routers import (
     admins,
     auth,
@@ -25,22 +26,24 @@ from dl_fantasy.routers import (
     weeks,
 )
 from dl_fantasy.services import seed
-from dl_fantasy.services.sync import runner
+from dl_fantasy.services.sync import schedule
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 # Vite puts content-hashed files in dist/assets/, so a given URL never changes
 # and browsers can cache it for good.
-IMMUTABLE_CACHE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
+IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+# Anything else is checked for changes each time. The page above all: an old one asks
+# for assets that the next build removed.
+REVALIDATE = {"Cache-Control": "no-cache"}
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    create_tables()
-    # Make sure a default scheme and the seed items always exist so draft offers
-    # and scoring work out of the box; idempotent and non-overwriting.
+    # Make sure a default scheme, the seed items and the schedules always exist, so
+    # drafting and scoring work out of the box; idempotent and non-overwriting.
     with SessionLocal() as db:
         seed.seed_default_scoring(db)
-        runner.prepare(db)
+        schedule.ensure_schedules(db)
     yield
 
 
@@ -75,6 +78,22 @@ def unknown_api_path(path: str) -> None:
 app.include_router(api)
 
 
+@app.exception_handler(RequestValidationError)
+async def refuse_invalid_request(
+    _: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's response, but without the input it repeats.
+
+    That can be megabytes long, or something JSON can't express, such as NaN.
+    """
+    detail = [
+        {key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()
+    ]
+    return JSONResponse(
+        {"detail": detail}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+
+
 @app.get("/{full_path:path}", include_in_schema=False, response_model=None)
 def serve_frontend(full_path: str) -> FileResponse | JSONResponse:
     """Serve the built frontend for any non-API path.
@@ -91,7 +110,10 @@ def serve_frontend(full_path: str) -> FileResponse | JSONResponse:
     # and would raise.
     target = (FRONTEND_DIST / full_path.replace("\0", "")).resolve()
     inside = target.is_relative_to(FRONTEND_DIST.resolve())
+    is_asset = full_path.startswith("assets/")
     if inside and target.is_file():
-        headers = IMMUTABLE_CACHE_HEADERS if full_path.startswith("assets/") else None
-        return FileResponse(target, headers=headers)
-    return FileResponse(index_html)
+        return FileResponse(target, headers=IMMUTABLE if is_asset else REVALIDATE)
+    if is_asset:
+        # From a page that is older than this build. HTML would only confuse it.
+        return JSONResponse({"detail": "No such file"}, status_code=404)
+    return FileResponse(index_html, headers=REVALIDATE)

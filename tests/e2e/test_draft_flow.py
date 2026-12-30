@@ -1,4 +1,4 @@
-"""The whole game in a real browser: sign in, draft, get results, see the score.
+"""The app in a real browser, above all the whole game: sign in, draft, see the score.
 
 Runs the app on a temporary database, with a stand-in for Steam. Needs the built
 frontend and a browser:
@@ -31,9 +31,8 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from dl_fantasy.app import FRONTEND_DIST, app
-from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
+from dl_fantasy.db import enable_sqlite_foreign_keys, get_db, upgrade
 from dl_fantasy.models import (
-    Base,
     Match,
     Player,
     PlayerMatchStats,
@@ -62,9 +61,15 @@ def _free_port() -> int:
 
 
 def _serve(application: FastAPI, port: int) -> tuple[uvicorn.Server, threading.Thread]:
-    server = uvicorn.Server(
-        uvicorn.Config(application, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(
+        application,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        # The app's start-up seeds its own database, not the temporary one.
+        lifespan="off",
     )
+    server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
@@ -156,11 +161,10 @@ def _post_results(db: Session) -> None:
 
 @pytest.fixture()
 def database(tmp_path: Path) -> Generator[sessionmaker[Session]]:
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'e2e.db'}", connect_args={"check_same_thread": False}
-    )
+    url = f"sqlite:///{tmp_path / 'e2e.db'}"
+    upgrade(url)
+    engine = create_engine(url, connect_args={"check_same_thread": False})
     event.listen(engine, "connect", enable_sqlite_foreign_keys)
-    Base.metadata.create_all(engine)
     yield sessionmaker(bind=engine, autoflush=False)
     engine.dispose()
 
@@ -287,3 +291,49 @@ def test_sign_in_draft_and_see_the_score(
     with database() as db:
         assert db.scalars(select(UserScore.total)).all() == [6 * POINTS_PER_PLAYER]
         assert len(db.scalars(select(UserTeam)).all()) == 1
+
+
+def _sign_in_as_admin(page: Page, site: str, database: sessionmaker[Session]) -> None:
+    with database() as db:
+        admin = User(steam_id="2", display_name="Admin", role=UserRole.ADMIN)
+        db.add(admin)
+        db.commit()
+        cookie = sessions.start(db, admin)
+    page.context.add_cookies([{"name": sessions.COOKIE, "value": cookie, "url": site}])
+
+
+def test_only_admins_download_the_admin_page(
+    site: str, database: sessionmaker[Session], browser: Browser
+):
+    page = _open(browser, site)
+    files: list[str] = []
+    page.on("request", lambda request: files.append(request.url))
+
+    page.goto(f"{site}/admin")
+    expect(page.get_by_text("Sign in with an admin account")).to_be_visible()
+    assert not any("AdminTabs" in url for url in files)
+
+    _sign_in_as_admin(page, site, database)
+    page.goto(f"{site}/admin")
+    expect(page.get_by_role("link", name="Weekly draft")).to_be_visible()
+    assert any("AdminTabs" in url for url in files)
+
+
+def test_pages_that_cannot_be_shown_say_so(
+    site: str, database: sessionmaker[Session], browser: Browser
+):
+    page = _open(browser, f"{site}/nothing/here")
+    expect(page.get_by_role("heading", name="Page not found")).to_be_visible()
+
+    # As when the site was updated since this tab was opened.
+    page.context.route("**/AdminTabs-*.js", lambda route: route.fulfill(status=404))
+    _sign_in_as_admin(page, site, database)
+    page.goto(site)
+    page.get_by_role("button", name="Menu").click()
+    page.get_by_role("link", name="Admin").click()
+    expect(page.get_by_role("heading", name="Something went wrong")).to_be_visible()
+
+    # Another page works again without reloading.
+    page.go_back()
+    expect(page.get_by_role("heading", name="Something went wrong")).to_be_hidden()
+    expect(page.get_by_text("No Night Shift is planned yet")).to_be_visible()

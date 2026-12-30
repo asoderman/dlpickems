@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type { ScoringScheme, StatKey } from '../../types'
 import { AdminField } from './AdminField'
@@ -7,7 +8,6 @@ import { CreatePanel } from './CreatePanel'
 import { DataTable, type DataTableColumn } from './DataTable'
 import { DeleteButton } from './DeleteButton'
 import { InlineEdit } from './InlineEdit'
-import { send } from './request'
 import { useAdminAction } from './useAdminAction'
 
 const STAT_LABELS: Record<StatKey, string> = {

@@ -56,7 +56,7 @@ def _change(db: Session, draft_id: int, work: Callable[[UserTeam], None]) -> Use
 
 
 @router.get("", response_model=list[schemas.AdminDraft])
-def list_drafts(week_id: int, db: DbSession) -> list[schemas.AdminDraft]:
+def list_drafts(week_id: schemas.Int32, db: DbSession) -> list[schemas.AdminDraft]:
     """Everyone's draft of a week, also while others can't see the players yet."""
     roster = selectinload(UserTeam.roster)
     teams = db.scalars(
@@ -75,7 +75,7 @@ def list_drafts(week_id: int, db: DbSession) -> list[schemas.AdminDraft]:
 
 @router.delete("/{draft_id}/players/{slot_id}", response_model=schemas.AdminDraft)
 def remove_drafted_player(
-    draft_id: int, slot_id: int, reimburse: bool, db: DbSession
+    draft_id: schemas.Int32, slot_id: schemas.Int32, reimburse: bool, db: DbSession
 ) -> schemas.AdminDraft:
     """Take a player off a team, giving back their full price or nothing."""
     return _to_schema(
@@ -91,7 +91,7 @@ def remove_drafted_player(
 
 @router.post("/{draft_id}/souls", response_model=schemas.AdminDraft)
 def give_souls(
-    draft_id: int, payload: schemas.SoulsGift, db: DbSession
+    draft_id: schemas.Int32, payload: schemas.SoulsGift, db: DbSession
 ) -> schemas.AdminDraft:
     """Add souls, or take some with a negative amount."""
     return _to_schema(
@@ -102,6 +102,6 @@ def give_souls(
 
 
 @router.delete("/{draft_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_draft(draft_id: int, db: DbSession) -> None:
+def delete_draft(draft_id: schemas.Int32, db: DbSession) -> None:
     """Delete a draft with its score. If the week is open, the user starts over."""
     _change(db, draft_id, db.delete)

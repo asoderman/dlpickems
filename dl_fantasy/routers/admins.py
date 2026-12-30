@@ -38,7 +38,7 @@ def add_admin(payload: schemas.AdminAdd, db: DbSession) -> User:
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_admin(user_id: int, db: DbSession) -> None:
+def remove_admin(user_id: schemas.Int32, db: DbSession) -> None:
     user = db.get(User, user_id)
     if user is None or user.role != UserRole.ADMIN:
         raise HTTPException(

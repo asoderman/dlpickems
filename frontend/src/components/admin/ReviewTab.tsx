@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type {
   EventSchedule,
@@ -9,9 +10,8 @@ import type {
 } from '../../types'
 import { AdminSelect } from './AdminSelect'
 import { AdminStatusMessage } from './AdminStatusMessage'
-import type { AdminStatus } from './error'
+import { errorStatus, type AdminStatus } from './status'
 import { EventReview } from './EventReview'
-import { errorStatus, send } from './request'
 import { ScheduleSettings } from './ScheduleSettings'
 import { SuggestionList } from './SuggestionList'
 import { SyncStep } from './SyncStep'

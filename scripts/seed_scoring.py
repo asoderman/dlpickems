@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import sys
 
-from dl_fantasy.db import SessionLocal, create_tables
+from dl_fantasy.db import SessionLocal, upgrade
 from dl_fantasy.services.seed import seed_default_scoring
 
 
 def main() -> None:
-    create_tables()
+    upgrade()
     with SessionLocal() as session:
         scheme, items = seed_default_scoring(session)
     print(f"Default scheme '{scheme.name}' ready; {len(items)} item(s) seeded.")

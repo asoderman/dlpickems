@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type {
   MatchSummary,
@@ -22,7 +23,6 @@ import { InlineSelect } from './InlineSelect'
 import { matchSummaryColumns } from './MatchSummaryColumns'
 import { RegionFilter } from './RegionFilter'
 import { matchesRegion, REGION_OPTIONS } from './regions'
-import { send } from './request'
 import { formatTime, fromInputTime, toInputTime } from './time'
 import { TournamentTeams } from './TournamentTeams'
 import { useAdminAction } from './useAdminAction'

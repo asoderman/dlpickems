@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import screenshot from '../assets/draft-screenshot.webp'
-import { apiFetch } from '../api'
+import { send } from '../api'
 import { Countdown } from '../components/Countdown'
 import { DraftBoard, DraftHeader, type DraftActions } from '../components/DraftBoard'
 import { DraftedPlayers } from '../components/DraftedPlayers'
@@ -9,7 +9,6 @@ import { Rules, RulesButton } from '../components/Rules'
 import { SignInPrompt } from '../components/SignIn'
 import { SitePage } from '../components/SitePage'
 import { TwitchEmbed } from '../components/TwitchEmbed'
-import { readError } from '../components/admin/error'
 import { MAX_TEAM_SIZE } from '../constants'
 import { useListFetch } from '../hooks/useFetch'
 import { useSession } from '../hooks/useSession'
@@ -81,16 +80,8 @@ type DraftPageProps = {
   reloadInfo: () => Promise<void>
 }
 
-async function post(action: string, body?: unknown): Promise<Draft> {
-  const response = await apiFetch(`/draft/${action}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!response.ok) {
-    throw new Error(await readError(response))
-  }
-  return (await response.json()) as Draft
+function post(action: string, body?: unknown): Promise<Draft> {
+  return send<Draft>('POST', `/draft/${action}`, body)
 }
 
 function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {

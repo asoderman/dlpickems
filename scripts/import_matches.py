@@ -17,7 +17,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from dl_fantasy.db import SessionLocal, create_tables
+from dl_fantasy.db import SessionLocal, upgrade
 from dl_fantasy.services import deadlock_api
 from dl_fantasy.services.sync import candidates
 
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    create_tables()
+    upgrade()
     with SessionLocal() as session:
         count = import_seed_matches(session, Path(args.seed_dir))
     print(f"Imported {count} match(es)." if count else "No matches imported.")

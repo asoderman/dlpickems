@@ -9,17 +9,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from dl_fantasy.models import (
-    Match,
     MatchCandidate,
-    MatchParticipant,
     Player,
     PlayerAccount,
     ReviewItem,
@@ -29,7 +26,7 @@ from dl_fantasy.models import (
     TournamentEvent,
     TournamentTeam,
 )
-from dl_fantasy.services import accounts, deadlock_api, heroes
+from dl_fantasy.services import deadlock_api, heroes
 from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync import candidates, schedule, suggestions
 
@@ -41,63 +38,6 @@ LATE_DATA = timedelta(hours=24)
 HISTORY = timedelta(days=30)
 # Between events, scrims are only needed for suggestions.
 IDLE_INTERVAL = timedelta(hours=6)
-
-
-def prepare(db: Session) -> None:
-    """One-off, repeatable set-up for databases from before these tables."""
-    # APAC used to be called OCE. SQLite stores regions as text, so this is enough.
-    if db.get_bind().dialect.name == "sqlite":
-        db.execute(text("UPDATE tournaments SET region = 'APAC' WHERE region = 'OCE'"))
-    schedule.ensure_schedules(db)
-    linked = select(PlayerAccount.account_id)
-    for player in db.scalars(
-        select(Player).where(
-            Player.account_id.is_not(None), Player.account_id.not_in(linked)
-        )
-    ).all():
-        db.add(PlayerAccount(player_id=player.id, account_id=player.account_id))
-    db.flush()
-    for match in db.scalars(
-        select(Match).where(
-            Match.valve_match_id.is_not(None),
-            Match.id.not_in(select(MatchParticipant.match_id)),
-        )
-    ).all():
-        data = deadlock_api.load_match_cache(match.valve_match_id or 0)
-        if data is not None:
-            picks = _picks_from_stats(db, match, data)
-            if picks is not None:
-                deadlock_api.record_participants(db, match, data, picks)
-    db.commit()
-
-
-def _picks_from_stats(
-    db: Session, match: Match, data: dict[str, Any]
-) -> dict[int, int] | None:
-    """Accounts to pick by hand so that every saved stat keeps its player.
-
-    A player may have been imported through an account that is no longer theirs.
-    Returns None when a saved stat matches no account in the response, because
-    the match can't be converted without losing it.
-    """
-    by_account = deadlock_api.extract_player_stats(data)
-    linked = accounts.players_for(db, by_account, {})
-    account_of = {player.id: account_id for account_id, player in linked.items()}
-    picks: dict[int, int] = {}
-    for row in match.player_match_stats:
-        saved = {name: getattr(row, name) for name in accounts.STAT_FIELDS}
-        account_id = account_of.get(row.player_id)
-        if account_id is not None and by_account[account_id] == saved:
-            continue
-        same = [
-            aid
-            for aid, stats in by_account.items()
-            if stats == saved and aid not in picks and aid not in linked
-        ]
-        if not same:
-            return None
-        picks[same[0]] = row.player_id
-    return picks
 
 
 def _last_success(db: Session) -> datetime | None:

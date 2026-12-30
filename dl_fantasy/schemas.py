@@ -50,7 +50,17 @@ def _plausible[T: date](value: T) -> T:
     return value
 
 
+# As in "Deadlock Night Shift #70". ``schedule`` reads up to six digits from a name.
+SeriesNumber = Annotated[int, Field(ge=1, le=999_999)]
+
 EventTime = Annotated[datetime, AfterValidator(_plausible)]
+
+# What an integer column can hold. Looking up a larger number is an error in the
+# database, so refuse it first.
+Int32 = Annotated[int, Field(ge=-(2**31), le=2**31 - 1)]
+
+# Valve's id of a match, which needs a larger column.
+ValveMatchId = Annotated[int, Field(gt=0, le=2**63 - 1)]
 
 # A Steam id3. Longer numbers are SteamID64s, which have to be converted first.
 AccountId = Annotated[int, Field(gt=0, le=0xFFFFFFFF)]
@@ -66,7 +76,11 @@ def _item_price(value: int) -> int:
     return value
 
 
-ItemPrice = Annotated[int, AfterValidator(_item_price)]
+ItemPrice = Annotated[Int32, AfterValidator(_item_price)]
+
+
+# Far beyond any sensible effect, but keeps scores finite.
+EffectValue = Annotated[float, Field(ge=-1000, le=1000, allow_inf_nan=False)]
 
 
 class StatEffect(BaseModel):
@@ -75,8 +89,17 @@ class StatEffect(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
     stat: Stat
-    multiplier: float
-    add_points: float
+    multiplier: EffectValue
+    add_points: EffectValue
+
+
+def _one_effect_per_stat(value: list[StatEffect]) -> list[StatEffect]:
+    if len({effect.stat for effect in value}) < len(value):
+        raise ValueError("an item can only have one effect per stat")
+    return value
+
+
+StatEffects = Annotated[list[StatEffect], AfterValidator(_one_effect_per_stat)]
 
 
 class ItemSummary(BaseModel):
@@ -95,30 +118,30 @@ class Item(ItemSummary):
 
 class ItemCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
-    description: str = ""
+    description: str = Field(default="", max_length=255)
     icon: str | None = Field(default=None, max_length=64)
     price: ItemPrice = ITEM_PRICES[0]
-    effects: list[StatEffect] = Field(default_factory=list)
+    effects: StatEffects = Field(default_factory=list)
 
 
 class ItemPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=255)
     # Explicit null clears the icon.
     icon: str | None = Field(default=None, max_length=64)
     price: ItemPrice | None = None
-    effects: list[StatEffect] | None = None
+    effects: StatEffects | None = None
 
 
 class ScoringSchemeCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
-    points: dict[Stat, int] | None = None
+    points: dict[Stat, Int32] | None = None
     is_default: bool = False
 
 
 class ScoringSchemePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
-    points: dict[Stat, int] | None = None
+    points: dict[Stat, Int32] | None = None
     is_default: bool | None = None
 
 
@@ -137,7 +160,7 @@ class TeamCreate(BaseModel):
 
 class PlayerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=32)
-    team_id: int | None = None
+    team_id: Int32 | None = None
     account_id: AccountId | None = None
     # Resolved to an account id, overriding ``account_id``, as in PlayerPatch.
     steam_profile_url: str | None = None
@@ -154,7 +177,7 @@ class PlayerPatch(BaseModel):
     """
 
     name: str | None = Field(default=None, min_length=1, max_length=32)
-    team_id: int | None = None
+    team_id: Int32 | None = None
     team_since: datetime | None = None
     account_id: AccountId | None = None
     steam_profile_url: str | None = None
@@ -290,16 +313,16 @@ class DraftPlayer(BaseModel):
 
 
 class DraftAccept(BaseModel):
-    offer_id: int
-    choice: int
+    offer_id: Int32
+    choice: Int32
 
 
 class DraftReroll(BaseModel):
-    offer_id: int
+    offer_id: Int32
 
 
 class DraftSell(BaseModel):
-    slot_id: int
+    slot_id: Int32
 
 
 class WeekInfo(BaseModel):
@@ -359,17 +382,17 @@ class DemoTeam(BaseModel):
 
     # `DemoWeek.starts_on`; the latest week when left out.
     week: date | None = None
-    player_ids: list[int] = Field(default_factory=list, max_length=6)
+    player_ids: list[Int32] = Field(default_factory=list, max_length=6)
 
 
 class DemoOfferRequest(DemoTeam):
     # The souls they would have after selling everyone; no limit when left out.
-    reach: int | None = None
+    reach: Int32 | None = None
 
 
 class DemoPick(BaseModel):
-    player_id: int
-    item_ids: list[int] = Field(default_factory=list, max_length=2)
+    player_id: Int32
+    item_ids: list[Int32] = Field(default_factory=list, max_length=2)
 
 
 class DemoLineup(BaseModel):
@@ -453,7 +476,7 @@ class User(BaseModel):
 
 
 class MatchImport(BaseModel):
-    match_id: int = Field(gt=0)
+    match_id: ValveMatchId
     # Re-fetch from deadlock-api.com even if a cached seed response exists.
     refresh: bool = False
 
@@ -492,7 +515,7 @@ class MatchParticipant(BaseModel):
 class ParticipantAssign(BaseModel):
     """Who used an account. ``link`` also makes the account theirs for good."""
 
-    player_id: int | None
+    player_id: Int32 | None
     link: bool = False
 
 
@@ -563,7 +586,7 @@ class TournamentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     region: Region | None = None
     starts_at: EventTime | None = None
-    team_ids: list[int] = Field(default_factory=list)
+    team_ids: list[Int32] = Field(default_factory=list)
 
 
 class TournamentPatch(BaseModel):
@@ -578,18 +601,18 @@ class TournamentPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     region: Region | None = None
     starts_at: EventTime | None = None
-    add_team_ids: list[int] = Field(default_factory=list)
-    remove_team_ids: list[int] = Field(default_factory=list)
+    add_team_ids: list[Int32] = Field(default_factory=list)
+    remove_team_ids: list[Int32] = Field(default_factory=list)
 
 
 class MatchTournament(BaseModel):
     """The tournament a match belongs to, or null for none."""
 
-    tournament_id: int | None
+    tournament_id: Int32 | None
 
 
 class TournamentAddMatch(BaseModel):
-    match_id: int
+    match_id: Int32
 
 
 class TournamentSummary(BaseModel):
@@ -618,17 +641,17 @@ class Tournament(BaseModel):
 class TestPlayer(BaseModel):
     """A throwaway player (and their items) in an admin test lineup."""
 
-    player_id: int
-    item_ids: list[int] = Field(default_factory=list)
+    player_id: Int32
+    item_ids: list[Int32] = Field(default_factory=list)
 
 
 class TestScoreRequest(BaseModel):
     """Ephemeral scoring: pick a scheme, a set of matches (or tournament), and a
     temporary lineup. Nothing here is persisted."""
 
-    scheme_id: int | None = None  # falls back to the default scheme
-    tournament_id: int | None = None
-    match_ids: list[int] = Field(default_factory=list)
+    scheme_id: Int32 | None = None  # falls back to the default scheme
+    tournament_id: Int32 | None = None
+    match_ids: list[Int32] = Field(default_factory=list)
     players: list[TestPlayer] = Field(default_factory=list)
 
 
@@ -764,19 +787,19 @@ class EventSchedulePatch(BaseModel):
     duration_minutes: int | None = Field(default=None, ge=30, le=1440)
     timezone: Annotated[str, AfterValidator(_timezone)] | None = None
     next_date: date | None = None
-    next_number: int | None = Field(default=None, ge=1)
+    next_number: SeriesNumber | None = None
     active: bool | None = None
     deadfrag_url: DeadfragUrl = None
 
 
 class EventCreate(BaseModel):
     region: Region
-    series_number: int = Field(ge=1)
+    series_number: SeriesNumber
     day: Annotated[date, AfterValidator(_plausible)]
 
 
 class EventPatch(BaseModel):
-    series_number: int | None = Field(default=None, ge=1)
+    series_number: SeriesNumber | None = None
     starts_at: EventTime | None = None
     ends_at: EventTime | None = None
     deadfrag_url: DeadfragUrl = None
@@ -823,8 +846,8 @@ class EventDetail(EventSummary):
 class EventApprove(BaseModel):
     """Matches to import, and ones to never suggest again."""
 
-    match_ids: list[int] = Field(default_factory=list)
-    reject_ids: list[int] = Field(default_factory=list)
+    match_ids: list[ValveMatchId] = Field(default_factory=list)
+    reject_ids: list[ValveMatchId] = Field(default_factory=list)
 
 
 class Suggestion(BaseModel):
@@ -850,5 +873,5 @@ class Suggestion(BaseModel):
 class SuggestionApprove(BaseModel):
     """For an account: an existing player, or a name to create a new one."""
 
-    player_id: int | None = None
+    player_id: Int32 | None = None
     new_player_name: str | None = Field(default=None, min_length=1, max_length=32)

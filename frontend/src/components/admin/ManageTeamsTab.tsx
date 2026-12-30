@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type {
   Player,
@@ -19,7 +20,6 @@ import { InlineSelect } from './InlineSelect'
 import { LogoUpload } from './LogoUpload'
 import { matchesRegion, REGION_OPTIONS } from './regions'
 import { RegionFilter } from './RegionFilter'
-import { send } from './request'
 import { useAdminAction } from './useAdminAction'
 
 type TeamRow = TeamSummary & TeamDetails & { roster: Player[]; linked: number }

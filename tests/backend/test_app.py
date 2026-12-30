@@ -5,13 +5,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
 from dl_fantasy import schemas
-from dl_fantasy.db import add_missing_columns, enable_sqlite_foreign_keys
+from dl_fantasy.db import enable_sqlite_foreign_keys
 from dl_fantasy.models import (
     Item,
     ItemEffect,
@@ -446,20 +445,6 @@ def test_fk_pragma_listener_ignores_non_sqlite_connections():
             raise AssertionError("cursor should not be called")
 
     enable_sqlite_foreign_keys(FakeConnection(), None)
-
-
-def test_price_column_is_added_to_an_older_database():
-    old = create_engine("sqlite://", poolclass=StaticPool)
-    with old.begin() as connection:
-        connection.execute(text("CREATE TABLE user_team_players (id INTEGER)"))
-        connection.execute(text("INSERT INTO user_team_players VALUES (1)"))
-
-    add_missing_columns(old)
-    add_missing_columns(old)
-
-    with old.connect() as connection:
-        rows = connection.execute(text("SELECT id, price FROM user_team_players"))
-        assert rows.all() == [(1, None)]
 
 
 def test_player_avatar_redirects_to_steam(
@@ -1835,8 +1820,8 @@ def test_frontend_serves_no_files_outside_the_build(
     # Built in full, so the client doesn't read "//tmp" as a host name.
     response = client.get("http://testserver" + path.format(absolute=secret))
 
-    assert response.status_code == 200
-    assert response.text == "<html></html>"
+    # The page, or an error for a missing asset.
+    assert response.text in ("<html></html>", '{"detail":"No such file"}')
 
 
 def test_frontend_hashed_assets_are_cached_forever(
@@ -1854,8 +1839,12 @@ def test_frontend_hashed_assets_are_cached_forever(
 
     assert asset.status_code == 200
     assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
-    assert "cache-control" not in favicon.headers
-    assert "cache-control" not in page.headers
+    # Browsers check these for a new version each time.
+    assert favicon.headers["cache-control"] == "no-cache"
+    assert page.headers["cache-control"] == "no-cache"
+    assert client.get("/index.html").headers["cache-control"] == "no-cache"
+    # Not the page: it can't stand in for a script an older build had.
+    assert client.get("/assets/app-old456.js").status_code == 404
 
 
 def test_update_item_effects_keeps_same_stat(admin_client: TestClient):
@@ -1881,6 +1870,25 @@ def test_deleted_seed_item_stays_deleted(admin_client: TestClient, db: Session):
     _ = seed.seed_default_scoring(db)
 
     assert len(admin_client.get("/api/items").json()) == 5
+
+
+def test_there_is_always_a_default_scheme(admin_client: TestClient):
+    url = "/api/scoring-schemes"
+    first, second = (
+        admin_client.post(url, json={"name": name, "is_default": True}).json()["id"]
+        for name in ("First", "Second")
+    )
+
+    def default_ids() -> list[int]:
+        return [row["id"] for row in admin_client.get(url).json() if row["is_default"]]
+
+    refused = admin_client.patch(f"{url}/{second}", json={"is_default": False})
+    assert refused.status_code == 409 and default_ids() == [second]
+    # Nothing to undo for one that isn't the default.
+    other = admin_client.patch(f"{url}/{first}", json={"is_default": False})
+    assert other.status_code == 200 and default_ids() == [second]
+    assert admin_client.patch(f"{url}/{first}", json={"is_default": True}).is_success
+    assert default_ids() == [first]
 
 
 def test_default_scheme_cannot_be_deleted(admin_client: TestClient):

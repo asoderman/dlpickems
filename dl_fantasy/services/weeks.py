@@ -96,7 +96,7 @@ def plans(db: Session) -> list[WeekPlan]:
     weeks: dict[date, list[TournamentEvent]] = {}
     for event in db.scalars(
         select(TournamentEvent)
-        .where(TournamentEvent.series_number > 0)
+        .where(TournamentEvent.series_number.is_not(None))
         .order_by(TournamentEvent.starts_at, TournamentEvent.id)
     ):
         weeks.setdefault(monday(event.starts_at), []).append(event)
@@ -195,7 +195,7 @@ def enter_finalists(db: Session, plan: WeekPlan) -> None:
             select(TournamentEvent)
             .where(
                 TournamentEvent.region == event.region,
-                TournamentEvent.series_number > 0,
+                TournamentEvent.series_number.is_not(None),
                 TournamentEvent.starts_at > event.starts_at,
             )
             .order_by(TournamentEvent.starts_at)

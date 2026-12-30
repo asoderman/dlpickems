@@ -8,7 +8,7 @@ page's Admins tab.
 
 import sys
 
-from dl_fantasy.db import SessionLocal, create_tables
+from dl_fantasy.db import SessionLocal, upgrade
 from dl_fantasy.models import UserRole
 from dl_fantasy.services import steam_ids, users
 
@@ -20,7 +20,7 @@ def main() -> None:
         steam_id = steam_ids.parse_steam_id(sys.argv[1])
     except steam_ids.SteamUrlError as exc:
         sys.exit(str(exc))
-    create_tables()
+    upgrade()
     with SessionLocal() as db:
         name = steam_ids.fetch_display_name(steam_id)
         user = users.save_user(db, steam_id, name, UserRole.ADMIN)

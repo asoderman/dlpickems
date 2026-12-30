@@ -60,7 +60,7 @@ def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
 @router.patch("/{player_id}", response_model=schemas.Player, dependencies=[AdminOnly])
 @retry_if_changed
 def update_player(
-    player_id: int, payload: schemas.PlayerPatch, db: DbSession
+    player_id: schemas.Int32, payload: schemas.PlayerPatch, db: DbSession
 ) -> Player:
     """Update editable player fields: name, team, and Steam account id.
 
@@ -158,7 +158,9 @@ def _accounts_of(db: Session, player: Player) -> schemas.PlayerAccounts:
     response_model=schemas.PlayerAccounts,
     dependencies=[AdminOnly],
 )
-def list_player_accounts(player_id: int, db: DbSession) -> schemas.PlayerAccounts:
+def list_player_accounts(
+    player_id: schemas.Int32, db: DbSession
+) -> schemas.PlayerAccounts:
     return _accounts_of(db, get_player(player_id, db))
 
 
@@ -168,7 +170,7 @@ def list_player_accounts(player_id: int, db: DbSession) -> schemas.PlayerAccount
     dependencies=[AdminOnly],
 )
 def add_player_account(
-    player_id: int, payload: schemas.PlayerAccountAdd, db: DbSession
+    player_id: schemas.Int32, payload: schemas.PlayerAccountAdd, db: DbSession
 ) -> schemas.PlayerAccounts:
     """Link another Steam account; matches it already played are filled in."""
     player = get_player(player_id, db)
@@ -195,7 +197,7 @@ def add_player_account(
     dependencies=[AdminOnly],
 )
 def remove_player_account(
-    player_id: int, account_id: int, db: DbSession
+    player_id: schemas.Int32, account_id: schemas.AccountId, db: DbSession
 ) -> schemas.PlayerAccounts:
     """Unlink an account, removing the stats it brought to this player."""
     player = get_player(player_id, db)
@@ -210,7 +212,7 @@ def list_players(db: DbSession) -> list[Player]:
 
 
 @router.get("/{player_id}", response_model=schemas.Player)
-def get_player(player_id: int, db: DbSession) -> Player:
+def get_player(player_id: schemas.Int32, db: DbSession) -> Player:
     player = db.get(Player, player_id)
     if player is None:
         raise HTTPException(
@@ -220,12 +222,16 @@ def get_player(player_id: int, db: DbSession) -> Player:
 
 
 @router.get("/{player_id}/matches", response_model=list[schemas.PlayerMatch])
-def list_player_matches(player_id: int, db: DbSession) -> list[schemas.PlayerMatch]:
+def list_player_matches(
+    player_id: schemas.Int32, db: DbSession
+) -> list[schemas.PlayerMatch]:
     _ = get_player(player_id, db)
     return match_history.player_matches(db, player_id, heroes.load_names())
 
 
-def _avatar_accounts(player_id: int, db: DbSession) -> tuple[int | None, list[int]]:
+def _avatar_accounts(
+    player_id: schemas.Int32, db: DbSession
+) -> tuple[int | None, list[int]]:
     """The player's main account, and every player's to look up with it."""
     account_id = get_player(player_id, db).account_id
     everyone = db.scalars(select(Player.account_id)).all()
@@ -260,6 +266,6 @@ async def get_player_avatar(
     "/{player_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
 @retry_if_changed
-def delete_player(player_id: int, db: DbSession) -> None:
+def delete_player(player_id: schemas.Int32, db: DbSession) -> None:
     deletion.delete_player(db, get_player(player_id, db))
     db.commit()

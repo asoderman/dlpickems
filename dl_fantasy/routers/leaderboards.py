@@ -19,7 +19,7 @@ MAX_ROWS = 100
 
 @router.get("", response_model=schemas.Leaderboard)
 def get_leaderboard(
-    db: DbSession, user: OptionalUser, week_id: int | None = None
+    db: DbSession, user: OptionalUser, week_id: schemas.Int32 | None = None
 ) -> schemas.Leaderboard:
     """The standings of one week, or of every week added up."""
     names = {plan.starts_on: plan.name for plan in weeks.plans(db)}

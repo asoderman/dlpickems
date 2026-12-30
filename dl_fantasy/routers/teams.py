@@ -44,7 +44,9 @@ def create_team(payload: schemas.TeamCreate, db: DbSession) -> Team:
 
 
 @router.patch("/{team_id}", response_model=schemas.Team, dependencies=[AdminOnly])
-def update_team(team_id: int, payload: schemas.TeamPatch, db: DbSession) -> Team:
+def update_team(
+    team_id: schemas.Int32, payload: schemas.TeamPatch, db: DbSession
+) -> Team:
     team = db.scalar(
         select(Team).where(Team.id == team_id).options(selectinload(Team.players))
     )
@@ -86,7 +88,7 @@ def list_team_details(db: DbSession) -> list[TeamDetails]:
 
 
 @router.get("/{team_id}", response_model=schemas.Team)
-def get_team(team_id: int, db: DbSession) -> Team:
+def get_team(team_id: schemas.Int32, db: DbSession) -> Team:
     team = db.scalar(
         select(Team).where(Team.id == team_id).options(selectinload(Team.players))
     )
@@ -98,13 +100,15 @@ def get_team(team_id: int, db: DbSession) -> Team:
 
 
 @router.get("/{team_id}/matches", response_model=list[schemas.MatchSummary])
-def list_team_matches(team_id: int, db: DbSession) -> list[schemas.MatchSummary]:
+def list_team_matches(
+    team_id: schemas.Int32, db: DbSession
+) -> list[schemas.MatchSummary]:
     _ = get_team(team_id, db)
     return match_history.team_matches(db, team_id)
 
 
 @router.get("/{team_id}/details", response_model=schemas.TeamDetails)
-def get_team_details(team_id: int, db: DbSession) -> TeamDetails:
+def get_team_details(team_id: schemas.Int32, db: DbSession) -> TeamDetails:
     _ = get_team(team_id, db)
     return db.get(TeamDetails, team_id) or TeamDetails(team_id=team_id)
 
@@ -113,7 +117,7 @@ def get_team_details(team_id: int, db: DbSession) -> TeamDetails:
     "/{team_id}/details", response_model=schemas.TeamDetails, dependencies=[AdminOnly]
 )
 def set_team_details(
-    team_id: int, payload: schemas.TeamDetails, db: DbSession
+    team_id: schemas.Int32, payload: schemas.TeamDetails, db: DbSession
 ) -> TeamDetails:
     """Set the region or Deadfrag page used when reviewing events.
 
@@ -155,7 +159,7 @@ async def _read_logo(request: Request) -> bytes:
     },
 )
 def set_team_logo(
-    team_id: int, data: Annotated[bytes, Depends(_read_logo)], db: DbSession
+    team_id: schemas.Int32, data: Annotated[bytes, Depends(_read_logo)], db: DbSession
 ) -> Team:
     """Set or replace the logo. The request's body is the image file."""
     team = get_team(team_id, db)
@@ -170,7 +174,9 @@ def set_team_logo(
 
 
 @router.get("/{team_id}/logo", response_class=Response)
-def get_team_logo(team_id: int, db: DbSession, v: str | None = None) -> Response:
+def get_team_logo(
+    team_id: schemas.Int32, db: DbSession, v: str | None = None
+) -> Response:
     logo = db.get(TeamLogo, team_id)
     if logo is None:
         raise HTTPException(
@@ -194,7 +200,7 @@ def get_team_logo(team_id: int, db: DbSession, v: str | None = None) -> Response
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[AdminOnly],
 )
-def delete_team_logo(team_id: int, db: DbSession) -> None:
+def delete_team_logo(team_id: schemas.Int32, db: DbSession) -> None:
     get_team(team_id, db).logo = None
     db.commit()
 
@@ -203,7 +209,7 @@ def delete_team_logo(team_id: int, db: DbSession) -> None:
     "/{team_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
 @retry_if_changed
-def delete_team(team_id: int, db: DbSession) -> None:
+def delete_team(team_id: schemas.Int32, db: DbSession) -> None:
     team = db.get(Team, team_id)
     if team is None:
         raise HTTPException(

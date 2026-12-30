@@ -29,7 +29,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from dl_fantasy.db import SessionLocal, create_tables
+from dl_fantasy.db import SessionLocal, upgrade
 from dl_fantasy.models import Player, RosterChange, Team
 from dl_fantasy.services import accounts
 
@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> None:
     if not json_path.is_file():
         raise SystemExit(f"JSON file not found: {json_path}")
 
-    create_tables()
+    upgrade()
     teams, players = insert_records(json_path)
     print(f"Upserted {teams} team(s) and {players} player(s) from {json_path}.")
 

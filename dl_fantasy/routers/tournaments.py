@@ -160,7 +160,7 @@ def list_tournaments(db: DbSession) -> list[schemas.TournamentSummary]:
 
 
 @router.get("/{tournament_id}", response_model=schemas.Tournament)
-def get_tournament(tournament_id: int, db: DbSession) -> schemas.Tournament:
+def get_tournament(tournament_id: schemas.Int32, db: DbSession) -> schemas.Tournament:
     return _to_tournament_response(_load_tournament(db, tournament_id))
 
 
@@ -169,7 +169,7 @@ def get_tournament(tournament_id: int, db: DbSession) -> schemas.Tournament:
 )
 @retry_if_changed
 def update_tournament(
-    tournament_id: int, payload: schemas.TournamentPatch, db: DbSession
+    tournament_id: schemas.Int32, payload: schemas.TournamentPatch, db: DbSession
 ) -> schemas.Tournament:
     """Update editable tournament fields: name, region, start and participants.
 
@@ -200,7 +200,7 @@ def update_tournament(
     if "region" in fields:
         event = schedule.event_of(db, tournament)
         if event is not None and event.region is not payload.region:
-            if event.number is not None:
+            if event.series_number is not None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="A Night Shift's region is part of its name and number. "
@@ -228,7 +228,7 @@ def update_tournament(
     dependencies=[AdminOnly],
 )
 def add_match_to_tournament(
-    tournament_id: int, payload: schemas.TournamentAddMatch, db: DbSession
+    tournament_id: schemas.Int32, payload: schemas.TournamentAddMatch, db: DbSession
 ) -> schemas.Tournament:
     tournament = db.get(Tournament, tournament_id)
     if tournament is None:
@@ -256,7 +256,7 @@ def add_match_to_tournament(
     dependencies=[AdminOnly],
 )
 def remove_match_from_tournament(
-    tournament_id: int, match_id: int, db: DbSession
+    tournament_id: schemas.Int32, match_id: schemas.Int32, db: DbSession
 ) -> schemas.Tournament:
     tournament = db.get(Tournament, tournament_id)
     if tournament is None:
@@ -282,7 +282,7 @@ def remove_match_from_tournament(
     "/{tournament_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
 @retry_if_changed
-def delete_tournament(tournament_id: int, db: DbSession) -> None:
+def delete_tournament(tournament_id: schemas.Int32, db: DbSession) -> None:
     """Delete a tournament and its event. Its matches are kept.
 
     Users get back what they paid for its qualifying players who aren't known yet.

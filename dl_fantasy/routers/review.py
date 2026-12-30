@@ -151,7 +151,7 @@ def _load_event(db: Session, event_id: int) -> TournamentEvent:
 
 def _summary_fields(db: Session, event: TournamentEvent) -> dict:
     url = event.deadfrag_url
-    if url is None and event.number is not None:
+    if url is None and event.series_number is not None:
         url = db.scalar(
             select(EventSchedule.deadfrag_url).where(
                 EventSchedule.region == event.region
@@ -162,7 +162,7 @@ def _summary_fields(db: Session, event: TournamentEvent) -> dict:
         "tournament_id": event.tournament_id,
         "name": event.tournament.name,
         "region": event.region,
-        "series_number": event.number,
+        "series_number": event.series_number,
         "starts_at": as_utc(event.starts_at),
         "ends_at": as_utc(event.ends_at),
         "last_synced_at": (
@@ -268,13 +268,13 @@ def create_event(payload: schemas.EventCreate, db: DbSession) -> schemas.EventSu
 
 
 @router.get("/events/{event_id}", response_model=schemas.EventDetail)
-def get_event(event_id: int, db: DbSession) -> schemas.EventDetail:
+def get_event(event_id: schemas.Int32, db: DbSession) -> schemas.EventDetail:
     return _to_detail(db, _load_event(db, event_id))
 
 
 @router.patch("/events/{event_id}", response_model=schemas.EventDetail)
 def update_event(
-    event_id: int, payload: schemas.EventPatch, db: DbSession
+    event_id: schemas.Int32, payload: schemas.EventPatch, db: DbSession
 ) -> schemas.EventDetail:
     event = _load_event(db, event_id)
     starts_at = as_utc(payload.starts_at or event.starts_at)
@@ -296,7 +296,7 @@ def update_event(
 
 
 @router.post("/events/{event_id}/skip", response_model=schemas.EventSummary)
-def skip_event_week(event_id: int, db: DbSession) -> schemas.EventSummary:
+def skip_event_week(event_id: schemas.Int32, db: DbSession) -> schemas.EventSummary:
     """No event that week: this one and all later ones move back a week."""
     event = _load_event(db, event_id)
     try:
@@ -308,7 +308,7 @@ def skip_event_week(event_id: int, db: DbSession) -> schemas.EventSummary:
 
 
 @router.post("/events/{event_id}/search", response_model=schemas.EventDetail)
-def search_event(event_id: int, db: DbSession) -> schemas.EventDetail:
+def search_event(event_id: schemas.Int32, db: DbSession) -> schemas.EventDetail:
     """Search this event's window again, for example after linking accounts."""
     result = runner.find_matches(db, extra=_load_event(db, event_id))
     if not result.ok:
@@ -318,7 +318,7 @@ def search_event(event_id: int, db: DbSession) -> schemas.EventDetail:
 
 @router.post("/events/{event_id}/approve", response_model=schemas.EventDetail)
 def approve_event(
-    event_id: int, payload: schemas.EventApprove, db: DbSession
+    event_id: schemas.Int32, payload: schemas.EventApprove, db: DbSession
 ) -> schemas.EventDetail:
     """Import the chosen matches and reject others. All of it, or none of it."""
     event = _load_event(db, event_id)
@@ -347,7 +347,9 @@ def _load_candidate(db: Session, valve_match_id: int) -> MatchCandidate:
     "/events/{event_id}/candidates/{valve_match_id}/restore",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-def restore_candidate(event_id: int, valve_match_id: int, db: DbSession) -> None:
+def restore_candidate(
+    event_id: schemas.Int32, valve_match_id: schemas.ValveMatchId, db: DbSession
+) -> None:
     """Undo a rejection."""
     candidates.restore(
         db, _load_event(db, event_id), _load_candidate(db, valve_match_id)
@@ -360,8 +362,8 @@ def restore_candidate(event_id: int, valve_match_id: int, db: DbSession) -> None
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def assign_candidate_account(
-    valve_match_id: int,
-    account_id: int,
+    valve_match_id: schemas.ValveMatchId,
+    account_id: schemas.AccountId,
     payload: schemas.ParticipantAssign,
     db: DbSession,
 ) -> None:
@@ -462,7 +464,7 @@ def _load_pending(db: Session, item_id: int) -> ReviewItem:
 @router.post("/suggestions/{item_id}/approve", status_code=status.HTTP_204_NO_CONTENT)
 @retry_if_changed
 def approve_suggestion(
-    item_id: int, payload: schemas.SuggestionApprove, db: DbSession
+    item_id: schemas.Int32, payload: schemas.SuggestionApprove, db: DbSession
 ) -> None:
     item = _load_pending(db, item_id)
     data = item.payload
@@ -505,6 +507,6 @@ def approve_suggestion(
 
 
 @router.post("/suggestions/{item_id}/reject", status_code=status.HTTP_204_NO_CONTENT)
-def reject_suggestion(item_id: int, db: DbSession) -> None:
+def reject_suggestion(item_id: schemas.Int32, db: DbSession) -> None:
     _load_pending(db, item_id).status = ReviewStatus.REJECTED
     db.commit()

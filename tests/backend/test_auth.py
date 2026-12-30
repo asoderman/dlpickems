@@ -1,19 +1,16 @@
-import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Self
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from dl_fantasy.db import add_missing_columns
 from dl_fantasy.db import engine as app_engine
-from dl_fantasy.models import Base, User, UserRole, UserSession
+from dl_fantasy.models import User, UserRole, UserSession
 from dl_fantasy.services import sessions, steam_auth, steam_ids
 
 STEAM_ID = 76561198000000001
@@ -263,38 +260,3 @@ def test_bad_steam_ids(admin_client: TestClient, entry: str):
 
 def test_tests_do_not_use_the_dev_database():
     assert app_engine.url.database in (None, "", ":memory:")
-
-
-def test_older_database_is_upgraded_in_place(tmp_path: Path):
-    path = tmp_path / "old.db"
-    with sqlite3.connect(path) as old:
-        old.executescript("""
-            CREATE TABLE users (
-                id INTEGER NOT NULL, username VARCHAR(32) NOT NULL,
-                role VARCHAR(8) NOT NULL, PRIMARY KEY (id), UNIQUE (username)
-            );
-            CREATE TABLE user_teams (
-                id INTEGER NOT NULL, name VARCHAR(32) NOT NULL,
-                user_id INTEGER NOT NULL, PRIMARY KEY (id), UNIQUE (user_id, name),
-                FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE
-            );
-            INSERT INTO users VALUES (1, 'draft_user', 'standard');
-            INSERT INTO user_teams VALUES (1, 'My Team', 1);
-        """)
-    old.close()
-    engine = create_engine(f"sqlite:///{path}")
-    for _ in range(2):
-        Base.metadata.create_all(engine)
-        add_missing_columns(engine)
-
-    with engine.connect() as connection:
-        users = connection.execute(
-            text("SELECT id, steam_id, role, display_name FROM users")
-        )
-        assert users.all() == [(1, "draft_user", "standard", None)]
-        teams = connection.execute(text("SELECT * FROM user_teams"))
-        assert teams.all() == [(1, "My Team", 1)]
-    with Session(engine) as db:
-        db.add(User(steam_id=str(STEAM_ID)))
-        db.commit()
-    engine.dispose()

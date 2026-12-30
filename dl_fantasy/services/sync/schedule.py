@@ -109,7 +109,7 @@ def create_event(
         db.flush()
     starts_at, ends_at = window(schedule, day)
     event = event_of(db, tournament)
-    if event is not None and event.number is None:
+    if event is not None and event.series_number is None:
         # Its time was set by hand before it got this name; keep that time.
         event.region, event.series_number = region, number
         db.flush()
@@ -162,7 +162,7 @@ def set_start(db: Session, tournament: Tournament, starts_at: datetime) -> None:
         TournamentEvent(
             tournament_id=tournament.id,
             region=region,
-            series_number=number or -tournament.id,
+            series_number=number,
             starts_at=starts_at,
             ends_at=starts_at + timedelta(minutes=minutes),
         )
@@ -212,7 +212,7 @@ def _upcoming(db: Session, region: Region, after: datetime) -> list[TournamentEv
             .where(
                 TournamentEvent.region == region,
                 TournamentEvent.starts_at >= after,
-                TournamentEvent.series_number > 0,
+                TournamentEvent.series_number.is_not(None),
             )
             .order_by(TournamentEvent.starts_at)
         )
@@ -238,7 +238,7 @@ def _with_later(
 
 def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
     """No event that week: move it and every later one back by a week."""
-    if event.number is None:
+    if event.series_number is None:
         raise ScheduleError("Only Night Shift events follow the weekly schedule")
     if as_utc(event.starts_at) <= now:
         raise ScheduleError("That event has already started")
@@ -264,7 +264,7 @@ def _shift_week(value: datetime, timezone: str) -> datetime:
 
 def renumber(db: Session, event: TournamentEvent, number: int, now: datetime) -> None:
     """Change an event's number; for an upcoming one, later events follow."""
-    if event.number is None:
+    if event.series_number is None:
         raise ScheduleError("Only Night Shift events have a number")
     delta = number - event.series_number
     if delta == 0:
@@ -275,14 +275,18 @@ def renumber(db: Session, event: TournamentEvent, number: int, now: datetime) ->
         events, weekly = _with_later(db, schedule, event)
         if weekly:
             schedule.next_number += delta
-    moving = {row.id for row in events}
-    targets = {row.series_number + delta for row in events}
-    names = {event_name(event.region, target) for target in targets}
+    # Event id -> its new number.
+    targets = {
+        row.id: row.series_number + delta
+        for row in events
+        if row.series_number is not None
+    }
+    names = {event_name(event.region, target) for target in targets.values()}
     taken = db.scalar(
         select(TournamentEvent.id).where(
             TournamentEvent.region == event.region,
-            TournamentEvent.series_number.in_(targets),
-            TournamentEvent.id.not_in(moving),
+            TournamentEvent.series_number.in_(targets.values()),
+            TournamentEvent.id.not_in(targets),
         )
     ) or db.scalar(
         select(Tournament.id).where(
@@ -293,11 +297,12 @@ def renumber(db: Session, event: TournamentEvent, number: int, now: datetime) ->
     if taken:
         raise ScheduleError("Another event already has that number")
     # Furthest first, so no two rows share a number along the way.
-    for row in sorted(events, key=lambda e: e.series_number, reverse=delta > 0):
-        old_name = event_name(row.region, row.series_number)
-        row.series_number += delta
+    for row in sorted(events, key=lambda e: targets[e.id], reverse=delta > 0):
+        target = targets[row.id]
+        old_name = event_name(row.region, target - delta)
+        row.series_number = target
         if row.tournament.name == old_name:
-            row.tournament.name = event_name(row.region, row.series_number)
+            row.tournament.name = event_name(row.region, target)
         db.flush()
 
 

@@ -15,8 +15,8 @@ import argparse
 import sys
 from datetime import UTC, datetime
 
-from dl_fantasy.db import SessionLocal, create_tables
-from dl_fantasy.services.sync import runner
+from dl_fantasy.db import SessionLocal
+from dl_fantasy.services.sync import runner, schedule
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -24,9 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="Sync even if not due.")
     args = parser.parse_args(argv)
 
-    create_tables()
     with SessionLocal() as db:
-        runner.prepare(db)
+        schedule.ensure_schedules(db)
         now = datetime.now(UTC)
         if not args.force and not runner.is_due(db, now):
             print("Nothing due.")

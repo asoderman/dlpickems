@@ -96,13 +96,13 @@ def list_items(db: DbSession) -> list[schemas.Item]:
 
 
 @router.get("/{item_id}", response_model=schemas.Item)
-def get_item(item_id: int, db: DbSession) -> schemas.Item:
+def get_item(item_id: schemas.Int32, db: DbSession) -> schemas.Item:
     return _to_item_response(_load_item(db, item_id))
 
 
 @router.patch("/{item_id}", response_model=schemas.Item, dependencies=[AdminOnly])
 def update_item(
-    item_id: int, payload: schemas.ItemPatch, db: DbSession
+    item_id: schemas.Int32, payload: schemas.ItemPatch, db: DbSession
 ) -> schemas.Item:
     item = _load_item(db, item_id)
     fields = payload.model_fields_set
@@ -125,7 +125,7 @@ def update_item(
     "/{item_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
 @retry_if_changed
-def delete_item(item_id: int, db: DbSession) -> None:
+def delete_item(item_id: schemas.Int32, db: DbSession) -> None:
     item = _load_item(db, item_id)
     draft_service.forget_item(db, item)
     db.delete(item)

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
+import { send } from '../../api'
 import { AdminStatusMessage } from './AdminStatusMessage'
-import type { AdminStatus } from './error'
-import { errorStatus, send } from './request'
+import { errorStatus, type AdminStatus } from './status'
 
 /** One step of the sync: a button, what it does, and how it went. */
 export function SyncStep({

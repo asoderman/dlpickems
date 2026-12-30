@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import { formatNumber } from '../../format'
 import { summarizeEffect } from '../../itemEffects'
@@ -11,7 +12,6 @@ import { DeleteButton } from './DeleteButton'
 import { InlineEdit } from './InlineEdit'
 import { ItemForm, type ItemDraft } from './ItemForm'
 import { averagePoints, itemValue, signedPoints } from './itemValue'
-import { send } from './request'
 import { STAT_OPTIONS } from './stats'
 import { useAdminAction } from './useAdminAction'
 

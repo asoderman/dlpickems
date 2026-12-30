@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import type { AdminStatus } from './error'
-import { errorStatus } from './request'
+import { errorStatus, type AdminStatus } from './status'
 
 /** Do some work, then report `done` or the error. Resolves to whether it worked. */
 export type RunAction = (work: () => Promise<unknown>, done: string) => Promise<boolean>

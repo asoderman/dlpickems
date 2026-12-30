@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { MAX_TEAM_SIZE } from '../../constants'
 import { formatNumber } from '../../format'
 import { useListFetch } from '../../hooks/useFetch'
@@ -9,7 +10,6 @@ import { AdminTable, type AdminTableColumn } from './AdminTable'
 import { AdminToast } from './AdminToast'
 import { DataTable, type DataTableColumn } from './DataTable'
 import { DeleteButton } from './DeleteButton'
-import { send } from './request'
 import { useAdminAction, type RunAction } from './useAdminAction'
 
 function nameOf(draft: AdminDraft): string {

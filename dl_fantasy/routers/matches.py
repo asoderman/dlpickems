@@ -139,7 +139,7 @@ def list_matches(db: DbSession) -> list[schemas.MatchSummary]:
 
 
 @router.get("/{match_id}", response_model=schemas.Match)
-def get_match(match_id: int, db: DbSession) -> schemas.Match:
+def get_match(match_id: schemas.Int32, db: DbSession) -> schemas.Match:
     return _to_match_response(_load_match(db, match_id))
 
 
@@ -149,8 +149,8 @@ def get_match(match_id: int, db: DbSession) -> schemas.Match:
     dependencies=[AdminOnly],
 )
 def assign_participant(
-    match_id: int,
-    account_id: int,
+    match_id: schemas.Int32,
+    account_id: schemas.AccountId,
     payload: schemas.ParticipantAssign,
     db: DbSession,
 ) -> schemas.Match:
@@ -183,7 +183,7 @@ def assign_participant(
     "/{match_id}/tournament", response_model=schemas.Match, dependencies=[AdminOnly]
 )
 def set_match_tournament(
-    match_id: int, payload: schemas.MatchTournament, db: DbSession
+    match_id: schemas.Int32, payload: schemas.MatchTournament, db: DbSession
 ) -> schemas.Match:
     """Move a match to another tournament, or out of any, in one step."""
     match = _load_match(db, match_id)
@@ -202,7 +202,7 @@ def set_match_tournament(
 @router.delete(
     "/{match_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
-def delete_match(match_id: int, db: DbSession) -> None:
+def delete_match(match_id: schemas.Int32, db: DbSession) -> None:
     """Delete an imported match and its stats. It can be imported again."""
     match = db.get(Match, match_id)
     if match is None:

@@ -1,9 +1,9 @@
 import { useState } from 'react'
+import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type { Player, PlayerAccounts } from '../../types'
 import { AdminField } from './AdminField'
 import { DeleteButton } from './DeleteButton'
-import { send } from './request'
 import { steamAccountFields } from './steamAccount'
 import type { RunAction } from './useAdminAction'
 

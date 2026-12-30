@@ -1,13 +1,16 @@
 import os
 from collections.abc import Generator
+from pathlib import Path
 from sqlite3 import Connection as SQLiteConnection
 
-from sqlalchemy import create_engine, event, inspect, text
-from sqlalchemy.engine import Engine, make_url
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry
 
-from dl_fantasy.models import Base
+PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./dl_fantasy.db")
 
@@ -41,31 +44,11 @@ event.listen(engine, "connect", enable_sqlite_foreign_keys)
 SessionLocal = sessionmaker(bind=engine, autoflush=False)
 
 
-# TODO: Don't create tables on every app run. Replace `create_all` with real
-# migrations (e.g. Alembic); we're planning to move to PostgreSQL.
-def create_tables() -> None:
-    Base.metadata.create_all(bind=engine)
-    add_missing_columns(engine)
-
-
-def add_missing_columns(bind: Engine) -> None:
-    """Bring older tables up to date; ``create_all`` only adds whole tables."""
-    inspector = inspect(bind)
-    changes: list[str] = []
-    if inspector.has_table("user_team_players"):
-        columns = {c["name"] for c in inspector.get_columns("user_team_players")}
-        if "price" not in columns:
-            changes.append("ALTER TABLE user_team_players ADD COLUMN price INTEGER")
-    if inspector.has_table("users"):
-        columns = {c["name"] for c in inspector.get_columns("users")}
-        if "steam_id" not in columns:
-            changes.append("ALTER TABLE users RENAME COLUMN username TO steam_id")
-        if "display_name" not in columns:
-            changes.append("ALTER TABLE users ADD COLUMN display_name VARCHAR(64)")
-    if changes:
-        with bind.begin() as connection:
-            for change in changes:
-                connection.execute(text(change))
+def upgrade(database_url: str = DATABASE_URL, revision: str = "head") -> None:
+    """Create the tables, or bring an older database up to date (see migrations/)."""
+    config = Config(toml_file=PYPROJECT)
+    config.attributes["database_url"] = database_url
+    command.upgrade(config, revision)
 
 
 def get_db() -> Generator[Session]:

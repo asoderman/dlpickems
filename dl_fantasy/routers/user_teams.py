@@ -24,7 +24,7 @@ def list_user_teams(db: DbSession) -> list[UserTeam]:
 
 @router.get("/{user_team_id}", response_model=schemas.UserTeam)
 def get_user_team(
-    user_team_id: int, db: DbSession, user: OptionalUser
+    user_team_id: schemas.Int32, db: DbSession, user: OptionalUser
 ) -> schemas.UserTeam:
     roster = selectinload(UserTeam.roster)
     user_team = db.scalar(

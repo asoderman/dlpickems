@@ -38,7 +38,7 @@ class Team(Base):
 
 
 class TeamLogo(Base):
-    """A team's uploaded logo. Its own table, so that ``create_all`` adds it."""
+    """A team's uploaded logo."""
 
     __tablename__: str = "team_logos"
 
