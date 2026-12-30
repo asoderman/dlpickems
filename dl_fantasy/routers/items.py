@@ -11,6 +11,8 @@ from dl_fantasy.db import get_db
 from dl_fantasy.models import Item, ItemEffect
 from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.routers._checks import ensure_unique_name
+from dl_fantasy.routers._retry import retry_if_changed
+from dl_fantasy.services import draft_service
 
 router = APIRouter(prefix="/items", tags=["items"])
 
@@ -38,6 +40,7 @@ def _to_item_response(item: Item) -> schemas.Item:
         name=item.name,
         description=item.description,
         icon=item.icon,
+        price=item.price,
         effects=effects,
     )
 
@@ -76,6 +79,7 @@ def create_item(payload: schemas.ItemCreate, db: DbSession) -> schemas.Item:
         name=payload.name,
         description=payload.description,
         icon=payload.icon or None,  # "" means no icon, as in update_item
+        price=payload.price,
     )
     db.add(item)
     _replace_effects(item, payload.effects, db)
@@ -109,6 +113,8 @@ def update_item(
         item.description = payload.description
     if "icon" in fields:
         item.icon = payload.icon or None
+    if payload.price is not None:
+        item.price = payload.price
     if "effects" in fields and payload.effects is not None:
         _replace_effects(item, payload.effects, db)
     db.commit()
@@ -118,7 +124,9 @@ def update_item(
 @router.delete(
     "/{item_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
+@retry_if_changed
 def delete_item(item_id: int, db: DbSession) -> None:
     item = _load_item(db, item_id)
+    draft_service.forget_item(db, item)
     db.delete(item)
     db.commit()

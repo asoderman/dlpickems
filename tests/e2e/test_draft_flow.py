@@ -1,0 +1,289 @@
+"""The whole game in a real browser: sign in, draft, get results, see the score.
+
+Runs the app on a temporary database, with a stand-in for Steam. Needs the built
+frontend and a browser:
+
+    npm run build --prefix frontend
+    uv run playwright install chromium
+    uv run pytest tests/e2e
+"""
+
+import os
+
+# Before anything imports the app, which would otherwise use the dev database.
+os.environ["DATABASE_URL"] = "sqlite://"
+
+import re
+import socket
+import threading
+import time
+from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlencode
+
+import pytest
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse, RedirectResponse
+from playwright.sync_api import Browser, Page, expect, sync_playwright
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from dl_fantasy.app import FRONTEND_DIST, app
+from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
+from dl_fantasy.models import (
+    Base,
+    Match,
+    Player,
+    PlayerMatchStats,
+    Region,
+    Team,
+    Tournament,
+    TournamentEvent,
+    TournamentTeam,
+    User,
+    UserRole,
+    UserScore,
+    UserTeam,
+)
+from dl_fantasy.services import avatars, seed, sessions, steam_auth, steam_ids
+
+STEAM_ID = 76561197960265729
+KILLS = 10
+# What the default scheme gives for a player's only match.
+POINTS_PER_PLAYER = 3 * KILLS
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _serve(application: FastAPI, port: int) -> tuple[uvicorn.Server, threading.Thread]:
+    server = uvicorn.Server(
+        uvicorn.Config(application, host="127.0.0.1", port=port, log_level="warning")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "The server did not start"
+        time.sleep(0.02)
+    return server, thread
+
+
+def _fake_steam(login_url: str) -> FastAPI:
+    """Signs everyone in as STEAM_ID, and confirms it when asked."""
+    steam = FastAPI()
+
+    @steam.get("/openid/login")
+    def approve(request: Request) -> RedirectResponse:
+        return_to = request.query_params["openid.return_to"]
+        claimed = f"https://steamcommunity.com/openid/id/{STEAM_ID}"
+        fields = {
+            "ns": steam_auth.OPENID_NS,
+            "mode": "id_res",
+            "op_endpoint": login_url,
+            "claimed_id": claimed,
+            "identity": claimed,
+            "return_to": return_to,
+            "response_nonce": f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}e2e",
+            "assoc_handle": "1",
+            "signed": ",".join(sorted(steam_auth._REQUIRED_SIGNED)),
+            "sig": "x",
+        }
+        query = urlencode({f"openid.{key}": value for key, value in fields.items()})
+        return RedirectResponse(f"{return_to}&{query}")
+
+    @steam.post("/openid/login")
+    def confirm() -> PlainTextResponse:
+        return PlainTextResponse("ns:x\nis_valid:true\n")
+
+    return steam
+
+
+def _add_week(db: Session, starts_at: datetime, number: int) -> None:
+    """One Night Shift per region, all at once, each with three known teams."""
+    for region in Region:
+        tournament = Tournament(name=f"#{number} {region}", region=region)
+        db.add(tournament)
+        db.flush()
+        db.add(
+            TournamentEvent(
+                tournament_id=tournament.id,
+                region=region,
+                series_number=number,
+                starts_at=starts_at,
+                ends_at=starts_at + timedelta(minutes=1),
+            )
+        )
+        for i in range(3):
+            team = Team(name=f"{region}-{number}-{i}")
+            team.players = [Player(name=f"{team.name}-{p}") for p in range(6)]
+            db.add(team)
+            db.flush()
+            db.add(TournamentTeam(tournament_id=tournament.id, team_id=team.id))
+    db.commit()
+
+
+def _post_results(db: Session) -> None:
+    """Every player of the week plays one match."""
+    for tournament in db.scalars(select(Tournament)).all():
+        team_ids = db.scalars(
+            select(TournamentTeam.team_id).where(
+                TournamentTeam.tournament_id == tournament.id
+            )
+        ).all()
+        for i, team_id in enumerate(team_ids):
+            match = Match(
+                date_played=datetime.now(UTC),
+                team1_id=team_id,
+                team2_id=team_ids[i - 1],
+                tournament_id=tournament.id,
+            )
+            db.add(match)
+            db.flush()
+            for player in db.scalars(select(Player).where(Player.team_id == team_id)):
+                db.add(
+                    PlayerMatchStats(
+                        player_id=player.id, match_id=match.id, kills=KILLS
+                    )
+                )
+    db.commit()
+
+
+@pytest.fixture()
+def database(tmp_path: Path) -> Generator[sessionmaker[Session]]:
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'e2e.db'}", connect_args={"check_same_thread": False}
+    )
+    event.listen(engine, "connect", enable_sqlite_foreign_keys)
+    Base.metadata.create_all(engine)
+    yield sessionmaker(bind=engine, autoflush=False)
+    engine.dispose()
+
+
+@pytest.fixture()
+def site(
+    database: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> Generator[str]:
+    """The address of the running app."""
+    if not (FRONTEND_DIST / "index.html").is_file():
+        pytest.fail("Build the frontend first: npm run build --prefix frontend")
+    port, steam_port = _free_port(), _free_port()
+    url = f"http://localhost:{port}"
+    steam_url = f"http://localhost:{steam_port}/openid/login"
+    monkeypatch.setattr(steam_auth, "PUBLIC_URL", url)
+    monkeypatch.setattr(steam_auth, "STEAM_OPENID_URL", steam_url)
+    monkeypatch.setattr(steam_ids, "fetch_display_name", lambda _: "Yoshi")
+
+    def get_test_db() -> Generator[Session]:
+        with database() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = get_test_db
+    running = [_serve(app, port), _serve(_fake_steam(steam_url), steam_port)]
+    yield url
+    for server, _ in running:
+        server.should_exit = True
+    for _, thread in running:
+        thread.join(timeout=10)
+    app.dependency_overrides.clear()
+    avatars.clear()
+
+
+@pytest.fixture()
+def browser() -> Generator[Browser]:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        yield browser
+        browser.close()
+
+
+def _open(browser: Browser, site: str) -> Page:
+    # Reduced motion, so the test doesn't wait for the medallions to appear.
+    context = browser.new_context(reduced_motion="reduce")
+    # Nothing outside this machine, such as the Twitch player.
+    context.route(
+        re.compile(r"^https?://(?!localhost[:/])"), lambda route: route.abort()
+    )
+    page = context.new_page()
+    page.set_default_timeout(10_000)
+    page.goto(site)
+    return page
+
+
+def _souls(page: Page) -> int:
+    return int(re.sub(r"\D", "", page.get_by_test_id("souls").inner_text()))
+
+
+def test_sign_in_draft_and_see_the_score(
+    site: str, database: sessionmaker[Session], browser: Browser
+):
+    with database() as db:
+        seed.ensure_default_scheme(db)
+        # Without items, so that the score is known. Everything has started, and the
+        # lock is an hour away until an admin moves it.
+        _add_week(db, datetime.now(UTC) - timedelta(minutes=5), 1)
+        admin = User(steam_id="2", display_name="Admin", role=UserRole.ADMIN)
+        db.add(admin)
+        db.commit()
+        admin_cookie = sessions.start(db, admin)
+
+    # Sign in.
+    page = _open(browser, site)
+    expect(page.get_by_text("How it works")).to_be_visible()
+    page.get_by_role("link", name="Sign in through Steam").first.click()
+    expect(page.get_by_text("Choice 1 of 6")).to_be_visible()
+    assert _souls(page) == 24000
+
+    # Draft one, sell them, re-roll, then fill the team.
+    offered = page.locator(".medallion__button")
+    offered.first.click()
+    expect(page.get_by_text("Choice 2 of 6")).to_be_visible()
+    assert _souls(page) == 23200
+    page.get_by_role("button", name=re.compile("^Sell ")).click()
+    expect(page.get_by_text("Choice 1 of 6")).to_be_visible()
+    assert _souls(page) == 23600
+    page.get_by_role("button", name=re.compile("Use Re-Roll")).click()
+    expect(page.get_by_test_id("souls")).to_contain_text("22,800")
+    for choice in range(1, 7):
+        expect(page.get_by_text(f"Choice {choice} of 6")).to_be_visible()
+        offered.first.click()
+    expect(page.get_by_role("heading", name="Team complete")).to_be_visible()
+    expect(page.locator("iframe[src*='channel=deadlocknightshift']")).to_be_attached()
+
+    # An admin locks the teams, and scores the week once its results are in.
+    admin_page = _open(browser, site)
+    admin_page.context.add_cookies(
+        [{"name": sessions.COOKIE, "value": admin_cookie, "url": site}]
+    )
+    admin_page.goto(f"{site}/admin?tab=weekly-draft")
+    admin_page.get_by_label(re.compile("^Lock")).fill("0")
+    admin_page.get_by_role("button", name="Save").click()
+    expect(admin_page.get_by_text("Saved the settings")).to_be_visible()
+    with database() as db:
+        _post_results(db)
+    admin_page.reload()
+    admin_page.get_by_role("button", name="Score", exact=True).click()
+    expect(admin_page.get_by_role("button", name="Score again")).to_be_visible()
+
+    # The user finds their score.
+    total = f"{6 * POINTS_PER_PLAYER:.2f}"
+    page.goto(f"{site}/leaderboards")
+    mine = page.locator(".leaderboard-mine")
+    expect(mine).to_contain_text("Yoshi")
+    expect(mine).to_contain_text(total)
+    page.get_by_label("Week").select_option(index=1)
+    mine.get_by_role("link", name="Yoshi").click()
+    expect(page.locator(".stat-tiles")).to_contain_text(total)
+    expect(page.locator(".drafted-list__points")).to_have_count(6)
+    expect(page.locator(".drafted-list__points").first).to_contain_text(
+        f"{POINTS_PER_PLAYER:.2f}"
+    )
+
+    with database() as db:
+        assert db.scalars(select(UserScore.total)).all() == [6 * POINTS_PER_PLAYER]
+        assert len(db.scalars(select(UserTeam)).all()) == 1

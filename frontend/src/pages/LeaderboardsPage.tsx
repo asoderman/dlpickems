@@ -1,13 +1,12 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { SitePage } from '../components/SitePage'
 import { StatsTable, type StatsColumn } from '../components/StatsTable'
 import { formatNumber } from '../format'
-import { SAMPLE_LEADERBOARDS } from '../sampleLeaderboard'
-import type { LeaderboardRow } from '../types'
+import { useFetch } from '../hooks/useFetch'
+import type { Leaderboard, LeaderboardRow } from '../types'
 
-type RankedRow = LeaderboardRow & { rank: number }
-
-const COLUMNS: StatsColumn<RankedRow>[] = [
+const COLUMNS: StatsColumn<LeaderboardRow>[] = [
   {
     header: 'Rank',
     render: (row) => (
@@ -16,62 +15,80 @@ const COLUMNS: StatsColumn<RankedRow>[] = [
       </span>
     ),
   },
-  // TODO: link to /user-teams/:id once the rows are real teams.
-  { header: 'Team', render: (row) => <strong>{row.team_name}</strong> },
-  { header: 'Owner', render: (row) => row.username },
+  {
+    header: 'Drafted by',
+    render: (row) => {
+      const name = <strong>{row.user_name ?? 'Unknown'}</strong>
+      return row.user_team_id === null ? (
+        name
+      ) : (
+        <Link to={`/user-teams/${row.user_team_id}`} className="stats-table__row-link">
+          {name}
+        </Link>
+      )
+    },
+  },
   { header: 'Points', numeric: true, render: (row) => formatNumber(row.points, 2) },
 ]
 
-/** Best first; teams with equal points share a rank. */
-function ranked(rows: LeaderboardRow[]): RankedRow[] {
-  return rows
-    .toSorted((a, b) => b.points - a.points)
-    .map((row) => ({
-      ...row,
-      rank: 1 + rows.filter((other) => other.points > row.points).length,
-    }))
-}
-
-/** Every tournament's points added up per team. */
-function overall(boards: { rows: LeaderboardRow[] }[]): LeaderboardRow[] {
-  const totals = new Map<number, LeaderboardRow>()
-  for (const row of boards.flatMap((board) => board.rows)) {
-    const points = (totals.get(row.id)?.points ?? 0) + row.points
-    totals.set(row.id, { ...row, points })
-  }
-  return [...totals.values()]
-}
-
-/** TODO: only the look is finished; the standings are sample data. */
 export function LeaderboardsPage() {
-  const [tournament, setTournament] = useState('')
-  const board = SAMPLE_LEADERBOARDS.find(({ name }) => name === tournament)
-  const rows = board?.rows ?? overall(SAMPLE_LEADERBOARDS)
+  const [week, setWeek] = useState('')
+  const { data, error } = useFetch<Leaderboard>(
+    week === '' ? '/leaderboards' : `/leaderboards?week_id=${week}`,
+  )
+  // Keeps the menu's options while another week loads.
+  const [weeks, setWeeks] = useState<Leaderboard['weeks']>([])
+  if (data !== null && data.weeks !== weeks) {
+    setWeeks(data.weeks)
+  }
 
   return (
-    <SitePage>
+    <SitePage error={error}>
       <h1>Leaderboards</h1>
-      <p className="notice">Sample data: these teams and points are made up.</p>
       <div className="filters">
         <label>
-          Tournament
-          <select
-            value={tournament}
-            onChange={(event) => setTournament(event.target.value)}
-          >
-            <option value="">All tournaments</option>
-            {SAMPLE_LEADERBOARDS.map(({ name }) => (
-              <option key={name}>{name}</option>
+          Week
+          <select value={week} onChange={(event) => setWeek(event.target.value)}>
+            <option value="">All weeks</option>
+            {weeks.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
             ))}
           </select>
         </label>
       </div>
-      <StatsTable
-        caption="Standings"
-        columns={COLUMNS}
-        rows={ranked(rows)}
-        rowKey={(row) => row.id}
-      />
+      {data === null ? (
+        <p>Loading…</p>
+      ) : data.rows.length === 0 ? (
+        <p>No week has been scored yet.</p>
+      ) : (
+        <>
+          {data.mine !== null && (
+            <section className="leaderboard-mine">
+              <h2>You</h2>
+              <StatsTable
+                caption="Your place"
+                columns={COLUMNS}
+                rows={[data.mine]}
+                rowKey={(row) => row.user_id}
+              />
+            </section>
+          )}
+          <h2>Everyone</h2>
+          <StatsTable
+            caption="Standings"
+            columns={COLUMNS}
+            rows={data.rows}
+            rowKey={(row) => row.user_id}
+          />
+          {data.total > data.rows.length && (
+            <p>
+              The top {data.rows.length} of {formatNumber(data.total)}.
+            </p>
+          )}
+        </>
+      )}
     </SitePage>
   )
 }

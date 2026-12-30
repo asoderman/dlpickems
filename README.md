@@ -43,6 +43,37 @@ Set `PUBLIC_URL` to the address people open the site at (default
 dev server ends up on port 8000. With an `https://` address, cookies are only sent
 over HTTPS.
 
+## The weekly draft
+
+Everyone drafts one team per week from the players of that week's numbered Night
+Shifts. The rules are on the site (`frontend/src/components/Rules.tsx`) and enforced in
+`dl_fantasy/services/draft_service.py`. What an admin does each week:
+
+1. Drafting opens once every event of the week has at least two teams. Last week's
+   finalists are entered for you when that week is scored; change them, or add teams,
+   under **Tournaments**. Add the third team when its qualifier is played: "random
+   qualifying players" then turn into real ones, also after teams locked.
+2. After the matches, import them in the **Review** tab.
+3. Under **Weekly draft**, score the week. Once every region's grand final is in (two
+   wins), this opens the next draft. Scoring again is safe. If a Night Shift was
+   cancelled or can't be imported, close the week there instead.
+
+To correct someone's draft, use **Drafts**.
+
+The budget, the lock and the Twitch channel are set under **Weekly draft**, and item
+prices under **Items**, next to what each item is worth on average.
+
+## Tests
+
+```sh
+uv run pytest                              # backend, in memory
+npm run build --prefix frontend            # the browser test needs the built site
+uv run playwright install chromium         # once
+uv run pytest tests/e2e                    # in a browser, on a temporary database
+```
+
+No test touches `dl_fantasy.db`.
+
 ## Run pieces separately
 
 ```sh
@@ -107,6 +138,8 @@ Deadlock game files with [Source 2 Viewer](https://valveresourceformat.github.io
 | `fonts/valveoracle-*`, `fonts/retaildemo-*`, `fonts/valvepulp-bold` | `game/citadel/panorama/fonts/` (loose files in the install) |
 | `textures/draft/sigil_*` | `panorama/images/hud/brawl/brawl_sigil_*_psd.vtex_c` in `game/citadel/pak01_dir.vpk` |
 | `textures/draft/ring_background` | `panorama/images/hud/brawl/rings/ring_background_psd.vtex_c` in the same VPK |
+| `textures/draft/ring_reveal_mask` | outline of `panorama/images/hud/brawl/rings/ring_reveal_mask_psd.vtex_c` in the same VPK |
+| `soul.svg` | `panorama/images/hud/icons/icon_soul.vsvg_c` in the same VPK |
 | `textures/draft/background` | Map screenshot (`Broadway_01.jpg`) from the deadlock.wiki CDN |
 | `items/<category>/*` | `panorama/images/items/{weapon,vitality,spirit,brawl,seasonal}/*_psd.vtex_c` in the same VPK, scaled to 128px |
 | `heroes/<hero id>` | `icon_image_small` of each hero in deadlock-api.com's `/v1/assets/heroes`, scaled to 64px; heroes with only a placeholder image are left out |
@@ -118,7 +151,7 @@ the same VPK.
 
 The draft picker's layout and colours follow the game's
 `citadel_item_draft_panel` and `citadel_item_draft_option` Panorama layouts and
-styles in the same VPK. To re-extract after a game update:
+styles in the same VPK, including the reveal and select animations. To re-extract after a game update:
 
 ```sh
 Source2Viewer-CLI -i <Deadlock>/game/citadel/pak01_dir.vpk \

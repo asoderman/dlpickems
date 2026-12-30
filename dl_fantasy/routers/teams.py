@@ -9,6 +9,7 @@ from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Team, TeamDetails
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._retry import retry_if_changed
 from dl_fantasy.services import deletion, match_history
 
 router = APIRouter(prefix="/teams", tags=["teams"])
@@ -132,6 +133,7 @@ def set_team_details(
 @router.delete(
     "/{team_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
+@retry_if_changed
 def delete_team(team_id: int, db: DbSession) -> None:
     team = db.get(Team, team_id)
     if team is None:

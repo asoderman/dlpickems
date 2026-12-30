@@ -1,0 +1,58 @@
+.countdown {
+  text-align: center;
+  color: var(--dl-off-white);
+}
+
+.countdown p {
+  margin: 0;
+}
+
+.countdown__label {
+  font-family: var(--dl-font-oracle);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.countdown__lock {
+  font-family: var(--dl-font-sans);
+  font-size: 0.85rem;
+  color: rgb(255 239 215 / 0.85);
+}
+
+/* Below, to keep the countdown in view. */
+.countdown__lock .eastern-time .eastern-time__tooltip {
+  top: calc(100% + 0.3rem);
+  bottom: auto;
+}
+
+/*
+ * One wide tag. The width is fixed, as digits have different widths and the tag
+ * would otherwise resize every second.
+ */
+.hero-tags.countdown__tags .hero-tags__label {
+  width: calc(330 * var(--s));
+  max-width: none;
+}
+
+/* The game's angles are for short tags: this wide, the text would stick out. */
+.hero-tags.countdown__tags .hero-tags__tag {
+  transform: rotate(-1deg);
+}
+
+.hero-tags.countdown__tags .hero-tags__backer {
+  animation: countdown-groove 2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-tags.countdown__tags .hero-tags__backer {
+    animation: none;
+  }
+}
+
+@keyframes countdown-groove {
+  0%, 25% { transform: rotate(-1deg); }
+  26%, 50% { transform: rotate(1deg); }
+  51%, 75% { transform: rotate(-0.5deg); }
+  76%, 100% { transform: rotate(0deg); }
+}

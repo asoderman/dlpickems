@@ -1,5 +1,6 @@
 import type { Player, TeamDetailsRow, TeamSummary, TournamentPatch, TournamentSummary } from '../../types'
 import { AdminSelect } from './AdminSelect'
+import { DeleteButton } from './DeleteButton'
 
 /** The teams taking part in a tournament. Its matches are found through them. */
 export function TournamentTeams({
@@ -13,7 +14,7 @@ export function TournamentTeams({
   teams: TeamSummary[]
   details: TeamDetailsRow[]
   players: Player[]
-  onChange: (changes: TournamentPatch, done: string) => void
+  onChange: (changes: TournamentPatch, done: string) => Promise<unknown>
 }) {
   const { region, team_ids } = tournament
   const regionOf = new Map(details.map((row) => [row.team_id, row.region]))
@@ -48,18 +49,20 @@ export function TournamentTeams({
               <span className={linked === 0 ? 'admin-warning' : 'admin-muted'}>
                 {linked}/{roster.length} Steam linked
               </span>
-              <button
-                type="button"
-                aria-label={`Remove ${team.name}`}
-                onClick={() =>
+              <DeleteButton
+                label="Remove"
+                name={team.name}
+                onDelete={() =>
                   onChange(
                     { remove_team_ids: [team.id] },
                     `Removed ${team.name} from ${tournament.name}`,
                   )
                 }
               >
-                Remove
-              </button>
+                If this week&apos;s draft hasn&apos;t locked yet, users who picked its
+                players lose them and get their souls back. Random qualifying players
+                from it are drawn again once the right team is added.
+              </DeleteButton>
             </li>
           )
         })}
@@ -71,7 +74,7 @@ export function TournamentTeams({
           onChange={(value) => {
             const team = others.find((row) => row.id === Number(value))
             if (team !== undefined) {
-              onChange({ add_team_ids: [team.id] }, `Added ${team.name} to ${tournament.name}`)
+              void onChange({ add_team_ids: [team.id] }, `Added ${team.name} to ${tournament.name}`)
             }
           }}
           placeholder={others.length === 0 ? 'No other teams' : 'Choose a team'}

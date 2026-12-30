@@ -13,7 +13,23 @@
   margin-inline: auto;
 }
 
-.drafted-players__name {
+.drafted-players__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: calc(20 * var(--t));
+  white-space: nowrap;
+}
+
+.drafted-players__worth {
+  margin: 0;
+  font-family: var(--dl-font-oracle);
+  font-weight: 700;
+  font-size: calc(22 * var(--t));
+  line-height: 1;
+}
+
+.drafted-players .drafted-players__name {
   margin: 0;
   font-family: var(--dl-font-oracle);
   font-weight: 700;
@@ -85,6 +101,44 @@
   width: 100%;
   height: 100%;
   border-radius: inherit;
+}
+
+.drafted-players__sell {
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* What a click does, over the picture. */
+.drafted-players__refund {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  font-family: var(--dl-font-oracle);
+  font-size: calc(17 * var(--t));
+  font-weight: 700;
+  line-height: 1.15;
+  background: rgb(0 0 0 / 0.72);
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 100ms;
+}
+
+.drafted-players__sell:is(:hover, :focus-visible) .drafted-players__refund {
+  opacity: 1;
+}
+
+.drafted-players__hint {
+  margin: calc(6 * var(--t)) 0 0;
+  font-family: var(--dl-font-sans);
+  font-size: max(0.7rem, calc(17 * var(--t)));
+  line-height: 1.2;
+  text-align: center;
+  opacity: 0.85;
 }
 
 .drafted-players__link:focus-visible {

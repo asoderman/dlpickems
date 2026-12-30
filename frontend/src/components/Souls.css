@@ -1,0 +1,17 @@
+.souls {
+  display: inline-flex;
+  /* The number, not the icon, sits on the line of the text around it. */
+  align-items: baseline;
+  gap: 0.25em;
+  color: var(--dl-souls);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.souls__icon {
+  align-self: center;
+  width: 0.55em;
+  height: 1em;
+  background: currentColor;
+  mask: url('../assets/soul.svg') center / contain no-repeat;
+}

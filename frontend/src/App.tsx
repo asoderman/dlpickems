@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 import './App.css'
 import { SiteLayout } from './components/SiteLayout'
 import { AdminPage } from './pages/AdminPage'
+import { DemoPage } from './pages/DemoPage'
 import { IndexPage } from './pages/IndexPage'
 import { LeaderboardsPage } from './pages/LeaderboardsPage'
 import { MatchesPage } from './pages/MatchesPage'
@@ -20,6 +21,7 @@ export default function App() {
       <Route path="/admin" element={<AdminPage />} />
       <Route element={<SiteLayout />}>
         <Route path="/" element={<IndexPage />} />
+        <Route path="/demo" element={<DemoPage />} />
         <Route path="/leaderboards" element={<LeaderboardsPage />} />
         <Route path="/matches" element={<MatchesPage />} />
         <Route path="/matches/:id" element={<MatchPage />} />

@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Placeholder } from './Placeholder'
 
 type PlayerAvatarProps = {
-  player: { id: number; name: string }
+  /** Without an id it is a player who isn't known yet. */
+  player: { id: number | null; name: string }
   className: string
 }
 
@@ -15,6 +16,9 @@ export function PlayerAvatar({ player, className }: PlayerAvatarProps) {
   // Remembered by player, so a different player starts over.
   const [loadedId, setLoadedId] = useState<number | null>(null)
   const [failedId, setFailedId] = useState<number | null>(null)
+  if (player.id === null) {
+    return <Placeholder text="?" className={className} />
+  }
   const loaded = loadedId === player.id
   return (
     <>

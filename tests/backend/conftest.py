@@ -18,7 +18,6 @@ from dl_fantasy.app import app
 from dl_fantasy.db import enable_sqlite_foreign_keys, get_db
 from dl_fantasy.models import Base, User, UserRole
 from dl_fantasy.services import avatars, sessions
-from dl_fantasy.services.draft_service import offer_store
 
 engine = create_engine(
     "sqlite://",
@@ -70,7 +69,6 @@ def client(database: None) -> Generator[TestClient]:
     app.dependency_overrides[get_db] = override_get_db
     yield TestClient(app)
     app.dependency_overrides.clear()
-    offer_store.clear()
     avatars.clear()
 
 

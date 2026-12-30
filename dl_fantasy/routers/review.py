@@ -25,7 +25,14 @@ from dl_fantasy.models import (
     TournamentTeam,
 )
 from dl_fantasy.routers._auth import AdminOnly
-from dl_fantasy.services import accounts, deadlock_api, heroes, rosters
+from dl_fantasy.routers._retry import retry_if_changed
+from dl_fantasy.services import (
+    accounts,
+    deadlock_api,
+    draft_service,
+    heroes,
+    rosters,
+)
 from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync import candidates, runner, schedule, suggestions
 
@@ -453,6 +460,7 @@ def _load_pending(db: Session, item_id: int) -> ReviewItem:
 
 
 @router.post("/suggestions/{item_id}/approve", status_code=status.HTTP_204_NO_CONTENT)
+@retry_if_changed
 def approve_suggestion(
     item_id: int, payload: schemas.SuggestionApprove, db: DbSession
 ) -> None:
@@ -491,6 +499,7 @@ def approve_suggestion(
         rosters.change_team(
             db, player, to_team, effective_at=effective_at, source="suggestion"
         )
+        draft_service.drop_absent_players(db, {player.id})
     item.status = ReviewStatus.APPROVED
     db.commit()
 

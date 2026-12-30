@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 
 from dl_fantasy.db import add_missing_columns
 from dl_fantasy.db import engine as app_engine
-from dl_fantasy.models import Base, User, UserRole, UserSession, UserTeam
-from dl_fantasy.services import draft_service, sessions, steam_auth, steam_ids
+from dl_fantasy.models import Base, User, UserRole, UserSession
+from dl_fantasy.services import sessions, steam_auth, steam_ids
 
 STEAM_ID = 76561198000000001
 OPENID = "http://specs.openid.net/auth/2.0"
@@ -298,21 +298,3 @@ def test_older_database_is_upgraded_in_place(tmp_path: Path):
         db.add(User(steam_id=str(STEAM_ID)))
         db.commit()
     engine.dispose()
-
-
-def test_first_requests_can_race_to_create_the_team(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-):
-    user = User(steam_id=str(STEAM_ID))
-    db.add(user)
-    db.flush()
-    db.add(UserTeam(name="My Team", user_id=user.id))
-    db.commit()
-    find = draft_service._default_team
-    answers = iter([lambda *_args: None, find])
-    monkeypatch.setattr(
-        draft_service, "_default_team", lambda *args: next(answers)(*args)
-    )
-
-    assert draft_service.get_or_create_default_team(db, user).name == "My Team"
-    assert len(db.scalars(select(UserTeam)).all()) == 1

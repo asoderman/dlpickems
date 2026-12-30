@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import User, UserTeam, UserTeamPlayer
-from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._auth import AdminOnly, OptionalUser
 from dl_fantasy.services import draft_service
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -21,7 +21,7 @@ def list_users(db: DbSession) -> list[User]:
 
 
 @router.get("/{user_id}", response_model=schemas.User)
-def get_user(user_id: int, db: DbSession) -> schemas.User:
+def get_user(user_id: int, db: DbSession, viewer: OptionalUser) -> schemas.User:
     roster = selectinload(User.user_teams).selectinload(UserTeam.roster)
     user = db.scalar(
         select(User)
@@ -38,5 +38,5 @@ def get_user(user_id: int, db: DbSession) -> schemas.User:
     return schemas.User(
         id=user.id,
         display_name=user.display_name,
-        user_teams=[draft_service.user_team_to_schema(t) for t in user.user_teams],
+        user_teams=draft_service.visible_teams(db, user.user_teams, viewer),
     )

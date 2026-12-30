@@ -17,6 +17,7 @@ from dl_fantasy.models import (
 )
 from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.services import accounts, deadlock_api, heroes, match_history
+from dl_fantasy.services.sync import candidates
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -115,7 +116,7 @@ def import_match(payload: schemas.MatchImport, db: DbSession) -> schemas.Match:
         deadlock_api.save_match_cache(payload.match_id, data)
 
     try:
-        match = deadlock_api.import_match_data(db, payload.match_id, data)
+        match = candidates.import_by_id(db, payload.match_id, data)
     except deadlock_api.MatchImportError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)

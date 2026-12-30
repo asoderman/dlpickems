@@ -7,6 +7,7 @@ import { ItemIcon } from './ItemIcon'
 import { ItemTooltip } from './ItemTooltip'
 import { PlayerAvatar } from './PlayerAvatar'
 import { PlayerTooltip } from './PlayerTooltip'
+import { Souls } from './Souls'
 import './DraftedPlayers.css'
 
 /** Remembers the "Show Items" choice between visits. */
@@ -38,6 +39,13 @@ type DraftedPlayersProps = {
   teamName: (player: DraftedPlayer) => string | undefined
   /** Scheme whose point values the item tooltips show. */
   scheme: ScoringScheme | null
+  /** Sells a player; without it the team can't be changed. */
+  onSell?: (player: DraftedPlayer) => void
+}
+
+/** What selling gives back: half the price. */
+function refund(player: DraftedPlayer): number {
+  return Math.floor((player.price ?? 0) / 2)
 }
 
 /**
@@ -49,12 +57,20 @@ export function DraftedPlayers({
   players,
   teamName,
   scheme,
+  onSell,
 }: DraftedPlayersProps) {
   const [showItems, setShowItems] = useState(loadShowItems)
+  // What the players on the team cost, items included.
+  const netWorth = players.reduce((sum, player) => sum + (player.price ?? 0), 0)
   const emptySlots = Math.max(0, MAX_TEAM_SIZE - players.length)
   return (
     <section className="drafted-players" aria-label="Drafted players">
-      <h2 className="drafted-players__name">{name}</h2>
+      <header className="drafted-players__header">
+        <h2 className="drafted-players__name">{name}</h2>
+        <p className="drafted-players__worth">
+          Net Worth <Souls amount={netWorth} />
+        </p>
+      </header>
       <label className="drafted-players__toggle">
         <input
           type="checkbox"
@@ -69,11 +85,12 @@ export function DraftedPlayers({
       <ul className="drafted-players__slots">
         {players.map((player) => (
           <DraftedPlayerSlot
-            key={player.id}
+            key={player.slot_id}
             player={player}
             teamName={teamName(player)}
             scheme={scheme}
             showItems={showItems}
+            onSell={onSell}
           />
         ))}
         {Array.from({ length: emptySlots }, (_, index) => (
@@ -84,6 +101,9 @@ export function DraftedPlayers({
           />
         ))}
       </ul>
+      {onSell !== undefined && players.length > 0 && (
+        <p className="drafted-players__hint">Click a player to sell for half price</p>
+      )}
     </section>
   )
 }
@@ -94,6 +114,7 @@ type DraftedPlayerSlotProps = {
   scheme: ScoringScheme | null
   /** Whether the player's items are drawn over their picture. */
   showItems: boolean
+  onSell: ((player: DraftedPlayer) => void) | undefined
 }
 
 function DraftedPlayerSlot({
@@ -101,25 +122,48 @@ function DraftedPlayerSlot({
   teamName,
   scheme,
   showItems,
+  onSell,
 }: DraftedPlayerSlotProps) {
   const [hoveredItem, setHoveredItem] = useState<Item | null>(null)
+  const picture = (
+    <>
+      <PlayerAvatar player={player} className="drafted-players__avatar" />
+      {/* The tooltip has the same items with names, for screen readers. */}
+      {showItems && (
+        <span className="drafted-players__overlay" aria-hidden="true">
+          {player.items.map((item) => (
+            <ItemIcon key={item.id} item={item} />
+          ))}
+        </span>
+      )}
+    </>
+  )
   return (
     <li className="drafted-players__slot drafted-players__slot--filled">
-      <Link
-        to={`/players/${player.id}`}
-        className="drafted-players__link"
-        aria-label={player.name}
-      >
-        <PlayerAvatar player={player} className="drafted-players__avatar" />
-        {/* The tooltip has the same items with names, for screen readers. */}
-        {showItems && (
-          <span className="drafted-players__overlay" aria-hidden="true">
-            {player.items.map((item) => (
-              <ItemIcon key={item.id} item={item} />
-            ))}
+      {onSell !== undefined ? (
+        <button
+          type="button"
+          className="drafted-players__link drafted-players__sell"
+          aria-label={`Sell ${player.name} for ${refund(player)} souls`}
+          onClick={() => onSell(player)}
+        >
+          {picture}
+          <span className="drafted-players__refund" aria-hidden="true">
+            Sell
+            <Souls amount={refund(player)} />
           </span>
-        )}
-      </Link>
+        </button>
+      ) : player.id !== null ? (
+        <Link
+          to={`/players/${player.id}`}
+          className="drafted-players__link"
+          aria-label={player.name}
+        >
+          {picture}
+        </Link>
+      ) : (
+        <div className="drafted-players__link">{picture}</div>
+      )}
       <PlayerTooltip
         player={player}
         teamName={teamName}

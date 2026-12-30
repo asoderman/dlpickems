@@ -35,19 +35,14 @@ from dl_fantasy.models import (
     ReviewKind,
     ReviewStatus,
     RosterChange,
-    ScoringScheme,
     SyncRun,
     Team,
     TeamDetails,
     Tournament,
     TournamentEvent,
-    User,
     UserRole,
-    UserScore,
-    UserTeam,
-    UserTeamPlayer,
 )
-from dl_fantasy.services import accounts, deadlock_api, heroes, rosters, scoring, seed
+from dl_fantasy.services import accounts, deadlock_api, heroes, rosters
 from dl_fantasy.services.sync import candidates, runner, schedule, suggestions
 
 LOBBIES = json.loads(
@@ -522,43 +517,6 @@ def test_assign_for_this_match_only(admin_client: TestClient, db: Session):
     )
     db.expire_all()
     assert first.unmatched_accounts == 4
-
-
-def test_matching_an_account_flags_scores_instead_of_changing_them(
-    admin_client: TestClient, db: Session
-):
-    match = _import(db)
-    tournament = Tournament(name="T")
-    user = User(steam_id="u")
-    player = Player(name="Lomein", team_id=_team(db, "Cloud9").id)
-    db.add_all([tournament, user, player])
-    db.flush()
-    match.tournament_id = tournament.id
-    user_team = UserTeam(name="t", user_id=user.id)
-    db.add(user_team)
-    db.flush()
-    db.add(UserTeamPlayer(user_team_id=user_team.id, player_id=player.id))
-    scheme: ScoringScheme = seed.ensure_default_scheme(db)
-    scoring.score_tournament(db, tournament.id, scheme)
-    db.commit()
-    score = db.scalar(select(UserScore))
-    assert score is not None and score.total == 0
-
-    admin_client.put(
-        f"/api/matches/{match.id}/participants/{C9_LOMEIN}",
-        json={"player_id": player.id, "link": True},
-    )
-
-    db.expire_all()
-    assert score.total == 0  # rescoring would use today's lineups
-    (listed,) = admin_client.get("/api/tournaments").json()
-    assert listed["outdated_schemes"] == [scheme.id]
-
-    rescored = admin_client.post(
-        f"/api/scores/tournament/{tournament.id}", json={"scheme_id": scheme.id}
-    )
-    assert rescored.json()[0]["total"] != 0
-    assert admin_client.get("/api/tournaments").json()[0]["outdated_schemes"] == []
 
 
 def test_one_player_on_two_accounts_in_a_match_counts_once(db: Session):

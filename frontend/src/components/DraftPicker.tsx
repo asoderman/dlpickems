@@ -5,6 +5,7 @@ import { ItemBadges } from './ItemBadges'
 import { ItemTooltip } from './ItemTooltip'
 import { PlayerAvatar } from './PlayerAvatar'
 import { PlayerTooltip } from './PlayerTooltip'
+import { Souls } from './Souls'
 import type { DraftPlayer, Item, RecentMatch, ScoringScheme } from '../types'
 import './DraftPicker.css'
 
@@ -14,10 +15,10 @@ type MedallionColor = (typeof MEDALLION_COLORS)[number]
 
 /**
  * Pick a medallion colour that looks random but is stable for a given
- * offer/player pair, so it doesn't change on re-render.
+ * offer and position, so it doesn't change on re-render.
  */
-function medallionColor(offerId: number, playerId: number): MedallionColor {
-  let hash = (offerId * 2654435761 + playerId * 40503) >>> 0
+function medallionColor(offerId: number, choice: number): MedallionColor {
+  let hash = (offerId * 2654435761 + choice * 40503) >>> 0
   hash ^= hash >>> 15
   hash = Math.imul(hash, 2246822519) >>> 0
   hash ^= hash >>> 13
@@ -42,14 +43,21 @@ const SLOT_POSITIONS: CSSProperties[] = [
 const ITEM_TOOLTIP_SIDES = ['right', 'right', 'left'] as const
 type TooltipSide = (typeof ITEM_TOOLTIP_SIDES)[number]
 
+/** What is leaving the screen: the picked player, or every player for a re-roll. */
+export type Leaving = { offerId: number; picked: number | null }
+
 type DraftPickerProps = {
   offerId: number
   players: DraftPlayer[]
   /** 1-based number of the pick being made. */
   choice: number
   totalChoices: number
+  /** What the user has left; more expensive players can't be selected. */
+  souls: number
+  leaving: Leaving | null
   onSelect: (player: DraftPlayer) => void
-  onReroll: () => void
+  /** The button in the middle. */
+  center: ReactNode
   /** Real-world team name for a player, shown in the hover tooltip. */
   playerTeamName?: (player: DraftPlayer) => string | undefined
   /** Scheme whose point values the item tooltips show. */
@@ -59,6 +67,8 @@ type DraftPickerProps = {
    * The stage shrinks to keep the whole picker on one screen.
    */
   header?: ReactNode
+  /** Drawn in the top right corner of the stage. */
+  aside?: ReactNode
   /** Drawn at the bottom centre of the stage. */
   inventory?: ReactNode
 }
@@ -68,11 +78,14 @@ export function DraftPicker({
   players,
   choice,
   totalChoices,
+  souls,
+  leaving,
   onSelect,
-  onReroll,
+  center,
   playerTeamName,
   scheme = null,
   header,
+  aside,
   inventory,
 }: DraftPickerProps) {
   return (
@@ -92,30 +105,36 @@ export function DraftPicker({
           <p>
             Choice {choice} of {totalChoices}
           </p>
+          <div className="draft-picker__souls" data-testid="souls">
+            <Souls amount={souls} />
+          </div>
         </header>
+
+        {aside !== undefined && <div className="draft-picker__aside">{aside}</div>}
 
         {players.slice(0, SLOT_POSITIONS.length).map((player, index) => (
           <SelectionMedallion
-            key={player.id}
+            // A new offer mounts new medallions, which plays their reveal.
+            key={`${offerId}-${player.choice}`}
             player={player}
-            color={medallionColor(offerId, player.id)}
-            style={SLOT_POSITIONS[index]}
+            index={index}
+            color={medallionColor(offerId, player.choice)}
             tooltipSide={ITEM_TOOLTIP_SIDES[index]}
             teamName={playerTeamName?.(player)}
             scheme={scheme}
+            affordable={player.price <= souls}
+            state={
+              leaving?.offerId !== offerId
+                ? 'offered'
+                : leaving.picked === player.choice
+                  ? 'picked'
+                  : 'dismissed'
+            }
             onSelect={onSelect}
           />
         ))}
 
-        <div className="draft-picker__center">
-          <button
-            type="button"
-            className="draft-picker__reroll"
-            onClick={onReroll}
-          >
-            Use Re-Roll
-          </button>
-        </div>
+        <div className="draft-picker__center">{center}</div>
 
         {inventory !== undefined && (
           <div className="draft-picker__inventory">{inventory}</div>
@@ -127,41 +146,64 @@ export function DraftPicker({
 
 type SelectionMedallionProps = {
   player: DraftPlayer
+  /** Position on the stage, clockwise from the left. */
+  index: number
   color: MedallionColor
-  style: CSSProperties
   tooltipSide: TooltipSide
   teamName: string | undefined
   scheme: ScoringScheme | null
+  affordable: boolean
+  state: 'offered' | 'picked' | 'dismissed'
   onSelect: (player: DraftPlayer) => void
 }
 
 function SelectionMedallion({
   player,
+  index,
   color,
-  style,
   tooltipSide,
   teamName,
   scheme,
+  affordable,
+  state,
   onSelect,
 }: SelectionMedallionProps) {
   // The item under the pointer (or focus) replaces the player tooltip.
   const [hoveredItem, setHoveredItem] = useState<Item | null>(null)
-  const nameClass = isHighTier(player)
-    ? 'medallion__name medallion__name--high-tier'
-    : 'medallion__name'
+  const nameClass = [
+    'medallion__name',
+    player.id === null
+      ? 'medallion__name--long'
+      : isHighTier(player) && 'medallion__name--high-tier',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
-    <div className="medallion" data-color={color} style={style}>
+    <div
+      className="medallion"
+      data-color={color}
+      data-state={state}
+      data-high-tier={isHighTier(player)}
+      data-affordable={affordable}
+      style={{ ...SLOT_POSITIONS[index], '--index': index } as CSSProperties}
+    >
       <button
         type="button"
         className="medallion__button"
-        onClick={() => onSelect(player)}
+        // Not `disabled`, so that keyboard users still get the tooltip.
+        aria-disabled={!affordable || state !== 'offered'}
+        onClick={() => affordable && state === 'offered' && onSelect(player)}
       >
         <span className="medallion__ring" aria-hidden="true" />
+        <span className="medallion__price">
+          <Souls amount={player.price} />
+        </span>
         <span className="medallion__image">
           <PlayerAvatar player={player} className="medallion__avatar" />
         </span>
         <span className={nameClass}>{player.name}</span>
+        {!affordable && <span className="visually-hidden">Not enough souls</span>}
       </button>
       {hoveredItem !== null ? (
         <div
@@ -176,11 +218,12 @@ function SelectionMedallion({
           player={player}
           teamName={teamName}
           className="medallion__tooltip"
+          priceParts={player.price_parts}
+          affordable={affordable}
         >
-          <RecentPerformance
-            playerId={player.id}
-            matches={player.recent_matches}
-          />
+          {player.id !== null && (
+            <RecentPerformance playerId={player.id} matches={player.recent_matches} />
+          )}
         </PlayerTooltip>
       )}
       {/* After the tooltip, so Tab reaches its links before an item replaces it. */}
@@ -252,8 +295,8 @@ function RecentPerformance({ playerId, matches }: RecentPerformanceProps) {
 }
 
 /**
- * Prices map onto item tiers (800 = T1 … 6400 = T4). Like tier 3+ items in
- * game, expensive players get a larger, slightly tilted name.
+ * Like tier 3+ items in game (3200 souls and up), expensive players get a larger,
+ * slightly tilted name and a fancier reveal.
  */
 function isHighTier(player: DraftPlayer): boolean {
   return player.price >= 3200

@@ -16,7 +16,8 @@ from dl_fantasy.models import (
     TournamentTeam,
 )
 from dl_fantasy.routers._auth import AdminOnly
-from dl_fantasy.services import match_history, scoring
+from dl_fantasy.routers._retry import retry_if_changed
+from dl_fantasy.services import draft_service, match_history
 from dl_fantasy.services.rosters import as_utc
 from dl_fantasy.services.sync import schedule
 from dl_fantasy.services.sync.candidates import team_ids_of
@@ -77,6 +78,11 @@ def _change_teams(
     if event is not None:
         event.last_synced_at = None
     db.flush()
+    if remove:
+        draft_service.forget_qualifiers(db, tournament.id)
+        draft_service.refund_removed_teams(db, tournament.id, set(remove))
+    draft_service.update_known_teams(db, tournament.id)
+    draft_service.resolve_qualifiers(db, tournament.id)
 
 
 def _to_tournament_response(tournament: Tournament) -> schemas.Tournament:
@@ -126,7 +132,6 @@ def create_tournament(
 
 @router.get("", response_model=list[schemas.TournamentSummary])
 def list_tournaments(db: DbSession) -> list[schemas.TournamentSummary]:
-    outdated = scoring.outdated_schemes(db)
     events = {row.tournament_id: row for row in db.scalars(select(TournamentEvent))}
     team_ids: dict[int, list[int]] = {}
     for row in db.scalars(select(TournamentTeam).order_by(TournamentTeam.team_id)):
@@ -148,7 +153,6 @@ def list_tournaments(db: DbSession) -> list[schemas.TournamentSummary]:
             name=tournament.name,
             region=tournament.region,
             team_ids=team_ids.get(tournament.id, []),
-            outdated_schemes=outdated.get(tournament.id, []),
             **event_fields(tournament.id),
         )
         for tournament in db.scalars(select(Tournament).order_by(Tournament.id))
@@ -163,6 +167,7 @@ def get_tournament(tournament_id: int, db: DbSession) -> schemas.Tournament:
 @router.patch(
     "/{tournament_id}", response_model=schemas.Tournament, dependencies=[AdminOnly]
 )
+@retry_if_changed
 def update_tournament(
     tournament_id: int, payload: schemas.TournamentPatch, db: DbSession
 ) -> schemas.Tournament:
@@ -276,12 +281,17 @@ def remove_match_from_tournament(
 @router.delete(
     "/{tournament_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
+@retry_if_changed
 def delete_tournament(tournament_id: int, db: DbSession) -> None:
-    """Delete a tournament, its scores and its event. Its matches are kept."""
+    """Delete a tournament and its event. Its matches are kept.
+
+    Users get back what they paid for its qualifying players who aren't known yet.
+    """
     tournament = db.get(Tournament, tournament_id)
     if tournament is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
         )
+    draft_service.forget_tournament(db, tournament_id)
     db.delete(tournament)
     db.commit()

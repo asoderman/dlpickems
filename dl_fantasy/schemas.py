@@ -6,8 +6,9 @@ from zoneinfo import available_timezones
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from dl_fantasy.models import Region, Stat, UserRole
+from dl_fantasy.models import ITEM_PRICES, Region, Stat, UserRole
 from dl_fantasy.models.match import Match as MatchModel
+from dl_fantasy.services.weeks import WeekStatus
 
 
 def _deadfrag_url(value: str | None) -> str | None:
@@ -59,6 +60,15 @@ DeadfragUrl = Annotated[
 ]
 
 
+def _item_price(value: int) -> int:
+    if value not in ITEM_PRICES:
+        raise ValueError(f"must be one of {', '.join(map(str, ITEM_PRICES))}")
+    return value
+
+
+ItemPrice = Annotated[int, AfterValidator(_item_price)]
+
+
 class StatEffect(BaseModel):
     """One tunable effect an Item has on a single Stat."""
 
@@ -79,6 +89,7 @@ class ItemSummary(BaseModel):
 class Item(ItemSummary):
     description: str = ""
     icon: str | None = None
+    price: int
     effects: list[StatEffect] = Field(default_factory=list)
 
 
@@ -86,6 +97,7 @@ class ItemCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     description: str = ""
     icon: str | None = Field(default=None, max_length=64)
+    price: ItemPrice = ITEM_PRICES[0]
     effects: list[StatEffect] = Field(default_factory=list)
 
 
@@ -94,6 +106,7 @@ class ItemPatch(BaseModel):
     description: str | None = None
     # Explicit null clears the icon.
     icon: str | None = Field(default=None, max_length=64)
+    price: ItemPrice | None = None
     effects: list[StatEffect] | None = None
 
 
@@ -234,50 +247,137 @@ class PlayerMatch(RecentMatch):
 class DraftedPlayer(BaseModel):
     """A player on a user's team, with what they were drafted with."""
 
-    id: int
+    # Their place on the team; what to name when selling them.
+    slot_id: int
+    # Null for a random qualifying player whose team is not known yet.
+    id: int | None
     name: str
     team_id: int | None
+    # Set for random qualifying players, also once it is known who they are.
+    qualifier_region: Region | None = None
     # Unknown for players that were not added through the draft.
     price: int | None
     items: list[Item] = Field(default_factory=list)
 
 
-class DraftPlayer(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+class PricePart(BaseModel):
+    label: str
+    # Set when this is the price of one of the items.
+    item_id: int | None = None
+    # 0 for an item that comes for free.
+    price: int
 
-    id: int
+
+class DraftPlayer(BaseModel):
+    """A player on offer."""
+
+    # Their position in the offer; what to name when drafting them.
+    choice: int
+    id: int | None
     name: str
     team_id: int | None
+    qualifier_region: Region | None = None
+    # Includes the items.
     price: int
+    # What the price is made up of.
+    price_parts: list[PricePart] = Field(default_factory=list)
     # Items offered alongside this player; they persist once drafted.
     items: list[Item] = Field(default_factory=list)
     # Newest first.
     recent_matches: list[RecentMatch] = Field(default_factory=list)
 
 
-class DraftOffer(BaseModel):
-    id: int
-    players: list[DraftPlayer] = Field(default_factory=list)
-    # Offer-level items; not implemented yet.
-    items: list[Item] = Field(default_factory=list)
-
-
 class DraftAccept(BaseModel):
     offer_id: int
+    choice: int
+
+
+class DraftReroll(BaseModel):
+    offer_id: int
+
+
+class DraftSell(BaseModel):
+    slot_id: int
+
+
+class WeekInfo(BaseModel):
+    name: str
+    # When the first region starts to play.
+    starts_at: UtcDatetime
+    # When teams can no longer be changed.
+    locks_at: UtcDatetime
+    status: WeekStatus
+
+
+class DemoWeek(BaseModel):
+    # Names the week in the demo's requests.
+    starts_on: date
+    name: str
+
+
+class DraftInfo(BaseModel):
+    """What anyone may know about drafting: the dates and the rules."""
+
+    # Null when no event is planned.
+    week: WeekInfo | None
+    budget: int
+    lock_minutes: int
+    reroll_cost: int
+    price_per_game: int
+    twitch_channel: str
+    # The weeks to try the demo with, newest first: those with results.
+    demo_weeks: list[DemoWeek]
+
+
+def _twitch_channel(value: str) -> str:
+    """Accept a link to the channel as well as its name."""
+    name = re.sub(r"^(https?://)?(www\.)?twitch\.tv/", "", value.strip()).rstrip("/")
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,25}", name):
+        raise ValueError("not a Twitch channel")
+    return name
+
+
+class DraftSettings(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    # For weeks nobody has drafted for yet; others keep theirs.
+    budget: int
+    lock_minutes: int
+    twitch_channel: str
+
+
+class DraftSettingsPatch(BaseModel):
+    budget: int | None = Field(default=None, ge=800, le=1_000_000)
+    lock_minutes: int | None = Field(default=None, ge=0, le=1440)
+    twitch_channel: Annotated[str, AfterValidator(_twitch_channel)] | None = None
+
+
+class DemoTeam(BaseModel):
+    """Players the visitor already has. The demo stores nothing on the server."""
+
+    # `DemoWeek.starts_on`; the latest week when left out.
+    week: date | None = None
+    player_ids: list[int] = Field(default_factory=list, max_length=6)
+
+
+class DemoOfferRequest(DemoTeam):
+    # The souls they would have after selling everyone; no limit when left out.
+    reach: int | None = None
+
+
+class DemoPick(BaseModel):
     player_id: int
+    item_ids: list[int] = Field(default_factory=list, max_length=2)
+
+
+class DemoLineup(BaseModel):
+    week: date | None = None
+    players: list[DemoPick] = Field(min_length=1, max_length=6)
 
 
 class AdminAdd(BaseModel):
     # A Steam id, or a profile URL that resolves to one.
     steam: str = Field(min_length=1, max_length=200)
-
-
-class UserTeamCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=32)
-
-
-class UserTeamAddPlayer(BaseModel):
-    player_id: int
 
 
 class UserTeamSummary(BaseModel):
@@ -296,6 +396,29 @@ class UserTeam(BaseModel):
     user_id: int
     # In the order they were drafted.
     players: list[DraftedPlayer] = Field(default_factory=list)
+    owner_name: str | None = None
+    week_name: str | None = None
+    # The players are left out: others can't see them until the week locks.
+    hidden: bool = False
+    # Null until the week is scored.
+    score: float | None = None
+    # Per player, how ``score`` came about.
+    breakdown: list[dict] = Field(default_factory=list)
+
+
+class Draft(BaseModel):
+    """The signed-in user's draft for the current week."""
+
+    # Null when they have none, because the draft isn't open or they missed it.
+    team: UserTeam | None
+    souls: int
+    # The team was filled at random, so it can't be changed any more.
+    autofilled: bool = False
+    offer_id: int
+    # Empty when the team is full.
+    offer: list[DraftPlayer] = Field(default_factory=list)
+    # They can't afford anyone, so the empty places can be filled at random.
+    can_fill: bool = False
 
 
 class UserSummary(BaseModel):
@@ -473,8 +596,6 @@ class TournamentSummary(BaseModel):
     ends_at: datetime | None = None
     # The teams taking part.
     team_ids: list[int] = Field(default_factory=list)
-    # Schemes whose saved scores were computed from stats that have since changed.
-    outdated_schemes: list[int] = Field(default_factory=list)
 
 
 class Tournament(BaseModel):
@@ -491,12 +612,6 @@ class TestPlayer(BaseModel):
 
     player_id: int
     item_ids: list[int] = Field(default_factory=list)
-
-
-class TournamentScoreRequest(BaseModel):
-    """Trigger persisted scoring of all user teams for a tournament."""
-
-    scheme_id: int | None = None  # falls back to the default scheme
 
 
 class TestScoreRequest(BaseModel):
@@ -524,12 +639,91 @@ class TestScoreResult(BaseModel):
     players: list[TestPlayerScore] = Field(default_factory=list)
 
 
-class UserScoreOut(BaseModel):
+class WeekSummary(BaseModel):
+    """A week people drafted for, as admins see it."""
+
+    # Null when nobody has started a draft.
+    id: int | None
+    # Names the week when scoring it.
+    starts_on: date
+    name: str
+    status: WeekStatus
+    ends_at: UtcDatetime
+    budget: int
+    # User teams with at least one player.
+    teams: int
+    matches: int
+    # The regions whose matches are not all imported.
+    missing: list[Region]
+    scored_at: UtcDatetime | None
+    # Scoring it again could change the scores.
+    outdated: bool
+    # Done, so the next draft can open.
+    closed: bool
+
+
+class AdminDraft(BaseModel):
+    """What a user drafted for a week, for admins to correct."""
+
     id: int
-    user_team_id: int
-    user_team_name: str
-    total: float
-    breakdown: dict = Field(default_factory=dict)
+    user_id: int
+    user_name: str | None
+    souls: int
+    autofilled: bool
+    players: list[DraftedPlayer]
+    # Null until the week is scored.
+    score: float | None
+
+
+class SoulsGift(BaseModel):
+    # Negative to take souls away.
+    amount: int = Field(ge=-1_000_000, le=1_000_000)
+
+
+class PlayerValue(BaseModel):
+    id: int
+    name: str
+    team_id: int | None
+    # Over every match.
+    games: int
+    points_per_game: float
+    # In the latest week with results, and the price that follows from it.
+    last_games: int
+    price: int
+
+
+class Balance(BaseModel):
+    """What admins need to judge prices and item effects."""
+
+    # How many player games the averages are over.
+    games: int
+    average_stats: dict[Stat, float]
+    points: dict[Stat, int]
+    players: list[PlayerValue]
+
+
+class LeaderboardWeek(BaseModel):
+    id: int
+    name: str
+
+
+class LeaderboardRow(BaseModel):
+    rank: int
+    user_id: int
+    user_name: str | None
+    # Null when adding up several weeks.
+    user_team_id: int | None
+    points: float
+
+
+class Leaderboard(BaseModel):
+    # Scored weeks, newest first.
+    weeks: list[LeaderboardWeek]
+    # How many teams or people are ranked; ``rows`` has only the best.
+    total: int
+    rows: list[LeaderboardRow]
+    # The signed-in user's own row, wherever it ranks.
+    mine: LeaderboardRow | None
 
 
 class SyncStatus(BaseModel):

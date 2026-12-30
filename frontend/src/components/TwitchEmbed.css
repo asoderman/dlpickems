@@ -1,0 +1,17 @@
+.twitch {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+}
+
+.site-page .twitch h2 {
+  margin: 0;
+}
+
+.twitch iframe {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #000;
+}

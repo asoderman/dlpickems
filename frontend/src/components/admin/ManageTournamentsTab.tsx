@@ -42,7 +42,6 @@ export function ManageTournamentsTab() {
   const [search, setSearch] = useState('')
   const [region, setRegion] = useState('')
   const [openId, setOpenId] = useState<number | null>(null)
-  const [rescoring, setRescoring] = useState(false)
 
   const [createName, setCreateName] = useState('')
   const [createRegion, setCreateRegion] = useState('')
@@ -71,20 +70,6 @@ export function ManageTournamentsTab() {
       await send('PATCH', `/tournaments/${tournament.id}`, changes)
       await tournaments.reload()
     }, done)
-
-  async function rescore(tournament: TournamentSummary) {
-    setRescoring(true)
-    await run(async () => {
-      try {
-        for (const scheme_id of tournament.outdated_schemes) {
-          await send('POST', `/scores/tournament/${tournament.id}`, { scheme_id })
-        }
-      } finally {
-        await tournaments.reload()
-      }
-    }, `Rescored ${tournament.name}`)
-    setRescoring(false)
-  }
 
   const columns: DataTableColumn<TournamentSummary>[] = [
     {
@@ -149,25 +134,6 @@ export function ManageTournamentsTab() {
         matches.data === null ? '…' : matchesOf(tournament).length,
     },
     {
-      header: 'Scores',
-      value: (tournament) => tournament.outdated_schemes.length,
-      render: (tournament) =>
-        tournament.outdated_schemes.length === 0 ? (
-          <span className="admin-muted">—</span>
-        ) : (
-          <span className="admin-actions">
-            <span className="admin-warning">Outdated</span>
-            <button
-              type="button"
-              disabled={rescoring}
-              onClick={() => void rescore(tournament)}
-            >
-              Rescore
-            </button>
-          </span>
-        ),
-    },
-    {
       header: '',
       numeric: true,
       render: (tournament) => (
@@ -181,8 +147,7 @@ export function ManageTournamentsTab() {
             }, `Deleted ${tournament.name}`)
           }
         >
-          This also deletes its saved scores and its Night Shift event, if it has
-          one. Its matches are kept without a tournament. This can&apos;t be undone.
+          This also deletes its Night Shift event, if it has one. Its matches are kept without a tournament. Users who drafted a random qualifying player from it who isn&apos;t known yet lose them and get their souls back. This can&apos;t be undone.
         </DeleteButton>
       ),
     },
@@ -210,13 +175,6 @@ export function ManageTournamentsTab() {
         Click a cell to edit it. To fill in a past tournament, set its start time, open
         the row, add the teams that played, then find their matches.
       </p>
-      {tournaments.data?.some((t) => t.outdated_schemes.length > 0) && (
-        <p className="admin-notice">
-          Match stats changed since some tournaments were scored. Rescoring replaces
-          their saved scores, using every user team&apos;s current players and items.
-        </p>
-      )}
-
       <CreatePanel
         title="New tournament"
         disabled={createName.trim() === ''}
@@ -270,7 +228,7 @@ export function ManageTournamentsTab() {
               teams={teams.data ?? []}
               details={teamDetails.data ?? []}
               players={players.data ?? []}
-              onChange={(changes, done) => void patch(tournament, changes, done)}
+              onChange={(changes, done) => patch(tournament, changes, done)}
             />
             <h3>Matches</h3>
             {matchesOf(tournament).length === 0 ? (

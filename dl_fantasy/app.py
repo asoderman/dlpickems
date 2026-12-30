@@ -8,8 +8,11 @@ from dl_fantasy.db import SessionLocal, create_tables
 from dl_fantasy.routers import (
     admins,
     auth,
+    demo,
     draft,
+    drafts,
     items,
+    leaderboards,
     matches,
     players,
     review,
@@ -19,6 +22,7 @@ from dl_fantasy.routers import (
     tournaments,
     user_teams,
     users,
+    weeks,
 )
 from dl_fantasy.services import seed
 from dl_fantasy.services.sync import runner
@@ -46,6 +50,8 @@ api = APIRouter(prefix="/api")
 api.include_router(auth.router)
 api.include_router(admins.router)
 api.include_router(draft.router)
+api.include_router(drafts.router)
+api.include_router(demo.router)
 api.include_router(teams.router)
 api.include_router(players.router)
 api.include_router(matches.router)
@@ -55,6 +61,8 @@ api.include_router(user_teams.router)
 api.include_router(scoring_schemes.router)
 api.include_router(items.router)
 api.include_router(scores.router)
+api.include_router(weeks.router)
+api.include_router(leaderboards.router)
 api.include_router(review.router)
 
 

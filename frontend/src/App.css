@@ -26,19 +26,7 @@ main {
   border-radius: 6px;
 }
 
-/* Team display: name on top, players in a horizontal row. */
-.team-display__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.team-display__title {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
+/* A team's players in a horizontal row. */
 .team-display__players {
   display: flex;
   flex-direction: row;
@@ -94,13 +82,4 @@ main {
   flex-direction: column;
   align-items: center;
   gap: 0.25rem;
-}
-
-.team-display__remove {
-  white-space: normal;
-}
-
-/* Centred like the drafted players below it. */
-.index-complete {
-  text-align: center;
 }

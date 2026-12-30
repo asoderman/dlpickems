@@ -52,6 +52,17 @@ SEED_ITEM_ICONS: dict[str, str] = {
 }
 
 
+# Seed item name -> its price in the game's shop.
+SEED_ITEM_PRICES: dict[str, int] = {
+    "Glass Cannon": 6400,
+    "Close Quarters": 800,
+    "Healing Booster": 1600,
+    "Trophy Collector": 1600,
+    "Golden Goose Egg": 800,
+    "Cursed Relic": 6400,
+}
+
+
 def ensure_default_scheme(db: Session) -> ScoringScheme:
     """Return the default scheme, creating it (and un-setting any others)."""
     scheme = db.scalar(select(ScoringScheme).where(ScoringScheme.is_default.is_(True)))
@@ -88,7 +99,10 @@ def ensure_seed_items(db: Session) -> list[Item]:
         item = db.scalar(select(Item).where(Item.name == name))
         if item is None:
             item = Item(
-                name=name, description=description, icon=SEED_ITEM_ICONS.get(name)
+                name=name,
+                description=description,
+                icon=SEED_ITEM_ICONS.get(name),
+                price=SEED_ITEM_PRICES[name],
             )
             db.add(item)
             db.flush()

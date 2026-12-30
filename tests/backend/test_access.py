@@ -1,20 +1,11 @@
 """What each API route requires. A route that is missing here fails the test."""
 
 import re
-import threading
-import time
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
 
 from dl_fantasy.app import app
-from dl_fantasy.models import Base, Player, User, UserRole, UserTeam, UserTeamPlayer
-from dl_fantasy.services import draft_service
 
 PUBLIC = {
     "GET /api/auth/callback",
@@ -29,7 +20,11 @@ PUBLIC = {
     "GET /api/players/{player_id}",
     "GET /api/players/{player_id}/avatar",
     "GET /api/players/{player_id}/matches",
-    "GET /api/scores/tournament/{tournament_id}",
+    "GET /api/draft/info",
+    "GET /api/leaderboards",
+    "POST /api/demo/fill",
+    "POST /api/demo/offer",
+    "POST /api/demo/score",
     "GET /api/scoring-schemes",
     "GET /api/scoring-schemes/{scheme_id}",
     "GET /api/teams",
@@ -44,18 +39,21 @@ PUBLIC = {
     "GET /api/users/{user_id}",
 }
 SIGNED_IN = {
-    "GET /api/draft/offer",
-    "GET /api/draft/team",
+    "GET /api/draft",
     "POST /api/draft/accept",
-    "POST /api/user-teams",
+    "POST /api/draft/fill",
+    "POST /api/draft/reroll",
+    "POST /api/draft/sell",
 }
 ADMIN = {
     "GET /api/admins",
     "POST /api/admins",
     "DELETE /api/admins/{user_id}",
     "GET /api/users",
-    "POST /api/user-teams/{user_team_id}/players",
-    "DELETE /api/user-teams/{user_team_id}/players/{player_id}",
+    "GET /api/draft/settings",
+    "PATCH /api/draft/settings",
+    "GET /api/weeks",
+    "POST /api/weeks/{starts_on}/score",
     "POST /api/items",
     "PATCH /api/items/{item_id}",
     "DELETE /api/items/{item_id}",
@@ -69,8 +67,12 @@ ADMIN = {
     "GET /api/players/{player_id}/accounts",
     "POST /api/players/{player_id}/accounts",
     "DELETE /api/players/{player_id}/accounts/{account_id}",
+    "GET /api/drafts",
+    "DELETE /api/drafts/{draft_id}",
+    "POST /api/drafts/{draft_id}/souls",
+    "DELETE /api/drafts/{draft_id}/players/{slot_id}",
     "POST /api/scores/test",
-    "POST /api/scores/tournament/{tournament_id}",
+    "GET /api/scores/balance",
     "POST /api/scoring-schemes",
     "PATCH /api/scoring-schemes/{scheme_id}",
     "DELETE /api/scoring-schemes/{scheme_id}",
@@ -138,32 +140,6 @@ def test_admin_routes(client: TestClient, user_client: TestClient, route: str):
     assert _status(user_client, route) == 403
 
 
-def test_user_teams_belong_to_whoever_creates_them(
-    user_client: TestClient, admin_client: TestClient
-):
-    me = user_client.get("/api/auth/me").json()["id"]
-    other = admin_client.get("/api/auth/me").json()["id"]
-
-    created = user_client.post("/api/user-teams", json={"name": "A", "user_id": other})
-
-    assert created.status_code == 201
-    assert created.json()["user_id"] == me
-
-
-def test_each_user_has_their_own_draft(make_user: Callable[[UserRole], TestClient]):
-    admin = make_user(UserRole.ADMIN)
-    for name in ["Zergyy", "Birdring", "Lomein", "Yoshi"]:
-        admin.post("/api/players", json={"name": name})
-    first, second = make_user(UserRole.STANDARD), make_user(UserRole.STANDARD)
-    offer = first.get("/api/draft/offer").json()
-    pick = {"offer_id": offer["id"], "player_id": offer["players"][0]["id"]}
-
-    assert second.post("/api/draft/accept", json=pick).status_code == 400
-    assert first.post("/api/draft/accept", json=pick).status_code == 200
-    assert len(first.get("/api/draft/team").json()["players"]) == 1
-    assert second.get("/api/draft/team").json()["players"] == []
-
-
 def test_public_profile_hides_steam_id_and_role(
     client: TestClient, admin_client: TestClient
 ):
@@ -173,47 +149,3 @@ def test_public_profile_hides_steam_id_and_role(
         "display_name": "Yoshi",
         "user_teams": [],
     }
-
-
-def test_simultaneous_accepts_take_one_player(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    # A file, so that each thread has its own connection as in the real app.
-    engine = create_engine(f"sqlite:///{tmp_path / 'draft.db'}")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        user = User(steam_id="drafter")
-        db.add_all([user, *(Player(name=f"P{i}") for i in range(6))])
-        db.commit()
-        user_id = user.id
-        draft_service.get_or_create_default_team(db, user)
-        offer = draft_service.create_offer(db, user_id)
-
-    find_team = draft_service.get_or_create_default_team
-
-    def slowly(db: Session, user: User) -> UserTeam:
-        # Between checking the offer and using it up.
-        time.sleep(0.2)
-        return find_team(db, user)
-
-    monkeypatch.setattr(draft_service, "get_or_create_default_team", slowly)
-    start = threading.Barrier(2)
-
-    def accept(player_id: int) -> bool:
-        with Session(engine) as db:
-            start.wait()
-            try:
-                draft_service.accept_offer(db, user_id, offer.id, player_id)
-            except draft_service.DraftOfferError:
-                return False
-            return True
-
-    try:
-        with ThreadPoolExecutor(2) as pool:
-            picks = [player.player_id for player in offer.players[:2]]
-            assert sorted(pool.map(accept, picks)) == [False, True]
-        with Session(engine) as db:
-            assert len(db.scalars(select(UserTeamPlayer)).all()) == 1
-    finally:
-        draft_service.offer_store.clear()
-        engine.dispose()

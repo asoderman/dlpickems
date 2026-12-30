@@ -10,10 +10,12 @@ from dl_fantasy import schemas
 from dl_fantasy.db import get_db
 from dl_fantasy.models import Player, PlayerAccount, Team
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._retry import retry_if_changed
 from dl_fantasy.services import (
     accounts,
     avatars,
     deletion,
+    draft_service,
     heroes,
     match_history,
     rosters,
@@ -56,6 +58,7 @@ def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
 
 
 @router.patch("/{player_id}", response_model=schemas.Player, dependencies=[AdminOnly])
+@retry_if_changed
 def update_player(
     player_id: int, payload: schemas.PlayerPatch, db: DbSession
 ) -> Player:
@@ -92,6 +95,7 @@ def update_player(
             team_id,
             effective_at=None if since is None else rosters.as_utc(since),
         )
+        draft_service.drop_absent_players(db, {player.id})
     if "account_id" in fields:
         if payload.account_id is not None and _account_id_taken(
             db, payload.account_id, player_id
@@ -255,6 +259,7 @@ async def get_player_avatar(
 @router.delete(
     "/{player_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AdminOnly]
 )
+@retry_if_changed
 def delete_player(player_id: int, db: DbSession) -> None:
     deletion.delete_player(db, get_player(player_id, db))
     db.commit()

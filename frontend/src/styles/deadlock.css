@@ -63,4 +63,6 @@
   --dl-off-white: #ffefd7;
   --dl-off-black: #10130d;
   --dl-choice: rgb(252 72 252);
+  /* soulColor */
+  --dl-souls: #70f8c1;
 }

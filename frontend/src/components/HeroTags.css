@@ -30,6 +30,11 @@
   cursor: default;
 }
 
+/* The site's title: as large as fits on a phone. */
+.index-header .hero-tags {
+  --s: min(calc(var(--hero-tag-scale) * 1px), calc(100vw / 350));
+}
+
 .hero-tags__tag {
   /* Backer and label share one cell, the label drawn over the backer. */
   display: grid;

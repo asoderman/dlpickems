@@ -96,7 +96,8 @@ body:has(.site-page) {
   font-size: 0.85rem;
 }
 
-.filters :is(input, select) {
+.filters :is(input, select),
+.week-select {
   box-sizing: border-box;
   min-width: 12rem;
   height: 2.5rem;
@@ -406,6 +407,186 @@ body:has(.site-page) {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+}
+
+.drafted-list__points {
+  margin: 0 0 0 auto;
+}
+
+.drafted-list__points strong {
+  font-family: var(--dl-font-oracle);
+  font-size: 1.5rem;
+}
+
+.stat-tiles + .drafted-list {
+  margin-top: 1rem;
+}
+
+/* ---- Draft: signed out, finished or locked, and the demo ---- */
+
+.landing__intro {
+  max-width: 44rem;
+  margin: 0.5rem auto 1.5rem;
+  font-size: 1.15rem;
+  text-align: center;
+}
+
+.landing__demo {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  margin: 0 0 2.5rem;
+}
+
+/* The size of the sign-in button above it, but outlined. */
+.landing__demo a.landing__demo-button {
+  padding: 0.6rem 1rem;
+  font-family: var(--dl-font-oracle);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-decoration: none;
+  color: var(--dl-off-white);
+  background: var(--panel);
+  border: 1px solid rgb(255 239 215 / 0.4);
+  border-radius: 4px;
+}
+
+.landing__demo a.landing__demo-button:hover {
+  border-color: var(--dl-off-white);
+}
+
+.site-page .sign-in-prompt {
+  padding-block: 1.5rem 1rem;
+}
+
+.landing__screenshot {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+/* The stream needs the room. */
+.site-page:has(.draft-done) {
+  max-width: 88rem;
+}
+
+/* The stream, and beside it the user's team. */
+.draft-done {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  align-items: start;
+  gap: 2rem;
+  margin-top: 1rem;
+}
+
+.draft-done__side {
+  display: grid;
+  justify-items: center;
+  gap: 1.25rem;
+  text-align: center;
+}
+
+.draft-done__side > p {
+  margin: 0;
+}
+
+.draft-done .drafted-players {
+  --t: 1.2px;
+  /* Its tooltips go over whatever is next to it. */
+  position: relative;
+  z-index: 1;
+}
+
+.draft-done .drafted-players .drafted-players__name {
+  font-size: calc(24 * var(--t));
+}
+
+.draft-done .drafted-players .drafted-players__worth {
+  font-size: calc(18 * var(--t));
+}
+
+.draft-done .drafted-players__tooltip {
+  text-align: left;
+}
+
+/* The team is at the right edge, so its tooltips open to the left. */
+.draft-done .drafted-players .drafted-players__tooltip {
+  left: auto;
+  right: calc(100% + 8 * var(--t));
+}
+
+.draft-done .drafted-players .drafted-players__tooltip::after {
+  inset: 0 auto 0 100%;
+}
+
+/* No room side by side: the team comes first. */
+@media (max-width: 60rem) {
+  /* And its tooltips open below. */
+  .draft-done .drafted-players .drafted-players__tooltip {
+    top: calc(100% + 8 * var(--t));
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .draft-done .drafted-players .drafted-players__tooltip::after {
+    inset: auto 0 100%;
+    width: auto;
+    height: calc(8 * var(--t));
+  }
+
+  .draft-done .drafted-players .drafted-players__item-tooltip {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .draft-done {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .draft-done__side {
+    order: -1;
+  }
+}
+
+.site-page .draft-done__title {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.demo-note {
+  display: grid;
+  margin: 0;
+  font-family: var(--dl-font-sans);
+  text-align: center;
+}
+
+.demo-note strong {
+  font-family: var(--dl-font-oracle);
+  font-size: 1.4rem;
+}
+
+.demo-note .week-select {
+  margin-top: 0.3rem;
+}
+
+.site-button {
+  margin-top: 1rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--dl-off-white);
+  background: var(--panel);
+  border: 1px solid rgb(255 239 215 / 0.4);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.site-button:hover {
+  border-color: var(--dl-off-white);
 }
 
 @media (max-width: 40rem) {

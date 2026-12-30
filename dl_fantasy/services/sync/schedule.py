@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from dl_fantasy.models import EventSchedule, Region, Tournament, TournamentEvent
+from dl_fantasy.services import weeks
 from dl_fantasy.services.rosters import as_utc
 
 CREATE_AHEAD = timedelta(days=21)
@@ -139,10 +140,12 @@ def set_start(db: Session, tournament: Tournament, starts_at: datetime) -> None:
     starts_at = as_utc(starts_at)
     event = event_of(db, tournament)
     if event is not None:
+        old_week = weeks.monday(event.starts_at)
         event.ends_at = starts_at + (as_utc(event.ends_at) - as_utc(event.starts_at))
         event.starts_at = starts_at
         event.last_synced_at = None  # the new time has not been searched
         db.flush()
+        weeks.follow_moved(db, old_week, weeks.monday(starts_at))
         return
     region = tournament.region
     if region is None:
@@ -240,6 +243,7 @@ def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
     if as_utc(event.starts_at) <= now:
         raise ScheduleError("That event has already started")
     schedule = get_schedule(db, event.region)
+    old_week = weeks.monday(event.starts_at)
     events, weekly = _with_later(db, schedule, event)
     for later in events:
         later.starts_at, later.ends_at = (
@@ -249,6 +253,7 @@ def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
     if weekly:
         schedule.next_date += WEEK
     db.flush()
+    weeks.follow_moved(db, old_week, old_week + WEEK)
 
 
 def _shift_week(value: datetime, timezone: str) -> datetime:

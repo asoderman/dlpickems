@@ -7,6 +7,8 @@ export type DataTableColumn<T> = AdminTableColumn<T> & {
   /** Also match the search box against `value`. */
   searchable?: boolean
   numeric?: boolean
+  /** Explains the column, in a tooltip beside its header. */
+  hint?: string
 }
 
 type DataTableProps<T> = {
@@ -150,6 +152,14 @@ export function DataTable<T>({
                               : '↓'}
                         </span>
                       </button>
+                    )}
+                    {column.hint !== undefined && (
+                      <span className="admin-info" tabIndex={0}>
+                        <span aria-hidden="true">i</span>
+                        <span className="admin-info__tooltip" role="tooltip">
+                          {column.hint}
+                        </span>
+                      </span>
                     )}
                   </th>
                 )

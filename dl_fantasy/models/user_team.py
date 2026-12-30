@@ -1,16 +1,26 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, ClassVar, override
 
-from sqlalchemy import Column, ForeignKey, Integer, String, Table, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Column,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dl_fantasy.base import Base
 
 if TYPE_CHECKING:
     from dl_fantasy.models.player import Player
-    from dl_fantasy.models.scoring import Item
+    from dl_fantasy.models.scoring import Item, UserScore
+    from dl_fantasy.models.tournament import Tournament
     from dl_fantasy.models.user import User
+    from dl_fantasy.models.week import Week
 
 
 # Items attached to a specific drafted player (a UserTeamPlayer row). Deleting
@@ -52,11 +62,19 @@ class UserTeamPlayer(Base):
         # Roster links die with their fantasy team.
         ForeignKey("user_teams.id", ondelete="CASCADE")
     )
-    player_id: Mapped[int] = mapped_column(
+    # Null while it is not known yet who the qualifying player is.
+    player_id: Mapped[int | None] = mapped_column(
         # Deleting a player also removes them from any fantasy roster that
         # drafted them.
         ForeignKey("players.id", ondelete="CASCADE")
     )
+    # Set for a "random qualifying player": the tournament whose last team they
+    # come from, and the teams that were already known (so not the qualifier).
+    # Both stay once the player is known.
+    qualifier_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tournaments.id", ondelete="CASCADE")
+    )
+    known_team_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
     # What the player cost when drafted; unknown if added some other way.
     price: Mapped[int | None] = mapped_column(nullable=True)
 
@@ -64,7 +82,8 @@ class UserTeamPlayer(Base):
         back_populates="roster",
         passive_deletes=True,
     )
-    player: Mapped[Player] = relationship(back_populates="user_team_players")
+    player: Mapped[Player | None] = relationship(back_populates="user_team_players")
+    qualifier: Mapped[Tournament | None] = relationship()
     items: Mapped[list[Item]] = relationship(
         secondary="user_team_player_items", passive_deletes=True
     )
@@ -78,7 +97,7 @@ class UserTeamPlayer(Base):
 
 
 class UserTeam(Base):
-    """A fantasy/draft collection of Players created by a User.
+    """The Players a User drafted for one week.
 
     NOTE: this is unrelated to Team -- UserTeams are the user's fantasy
     drafts and do not correspond to the teams players actually play for.
@@ -86,7 +105,7 @@ class UserTeam(Base):
 
     __tablename__: str = "user_teams"
     __table_args__: tuple[UniqueConstraint, ...] = (
-        UniqueConstraint("user_id", "name"),
+        UniqueConstraint("user_id", "week_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -95,7 +114,24 @@ class UserTeam(Base):
         # A user's fantasy teams are deleted along with the user.
         ForeignKey("users.id", ondelete="CASCADE")
     )
+    # Null only for teams from before drafting was weekly; they never score.
+    week_id: Mapped[int | None] = mapped_column(
+        ForeignKey("weeks.id", ondelete="CASCADE")
+    )
+    souls: Mapped[int] = mapped_column(default=0)
+    # The souls ran out and the empty places were filled at random. Such a team is
+    # final: selling free players would amount to free re-rolls.
+    autofilled: Mapped[bool] = mapped_column(default=False)
+    # The players on offer (see ``services/draft_service``). The number goes up with
+    # every new offer, so a request about an older one can be refused.
+    offer: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    offer_number: Mapped[int] = mapped_column(default=0)
+    # Makes one of two simultaneous changes fail instead of both spending souls.
+    version: Mapped[int] = mapped_column()
 
+    __mapper_args__: ClassVar[dict] = {"version_id_col": version}
+
+    week: Mapped[Week | None] = relationship()
     user: Mapped[User] = relationship(back_populates="user_teams", passive_deletes=True)
     # The association objects backing each drafted player, loaded with their
     # items. This is the single canonical relationship over
@@ -108,6 +144,12 @@ class UserTeam(Base):
         passive_deletes=True,
     )
 
+    score: Mapped[UserScore | None] = relationship(
+        back_populates="user_team",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
     @property
     def players(self) -> list[Player]:
         """Read-only view of this team's players (the API shape).
@@ -117,7 +159,7 @@ class UserTeam(Base):
         serialization and the frontend without a second relationship over the
         same join table. Mutations go through ``roster``.
         """
-        return [row.player for row in self.roster]
+        return [row.player for row in self.roster if row.player is not None]
 
     @override
     def __repr__(self) -> str:

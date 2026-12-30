@@ -65,6 +65,7 @@ export function ManagePlayersTab() {
     },
     {
       header: 'Team',
+      hint: "If a player's new team isn't playing this week, users who drafted them get their souls back. That only happens until teams lock, and changing the team back doesn't undo it.",
       value: (player) =>
         player.team_id === null ? null : (teamNames.get(player.team_id) ?? null),
       searchable: true,
@@ -110,7 +111,8 @@ export function ManagePlayersTab() {
           }
         >
           This also deletes their match stats, linked Steam accounts and team history,
-          and removes them from every user team. This can&apos;t be undone.
+          and removes them from every user team. Users get their souls back if this
+          week&apos;s draft hasn&apos;t locked yet. This can&apos;t be undone.
         </DeleteButton>
       ),
     },

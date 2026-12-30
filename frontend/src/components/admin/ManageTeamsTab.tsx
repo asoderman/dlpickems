@@ -163,8 +163,10 @@ export function ManageTeamsTab() {
             }, `Deleted ${team.name}`)
           }
         >
-          Its players are kept without a team, and it leaves its tournaments. A team that has played matches
-          can&apos;t be deleted until those matches are. This can&apos;t be undone.
+          Its players are kept without a team, and it leaves its tournaments. If this
+          week&apos;s draft hasn&apos;t locked yet, users who picked its players get
+          their souls back. A team that has played matches can&apos;t be deleted until
+          those matches are. This can&apos;t be undone.
         </DeleteButton>
       ),
     },

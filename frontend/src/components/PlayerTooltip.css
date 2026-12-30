@@ -28,3 +28,32 @@
 .player-tooltip a:focus-visible {
   text-decoration: underline;
 }
+
+.player-tooltip__warning {
+  color: #ff8a80;
+}
+
+/* What the price is made up of, under it. */
+.price-parts {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.price-parts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.price-parts dt {
+  display: flex;
+}
+
+.price-parts .price-parts__icon {
+  --item-icon-size: 1.3rem;
+}
+
+.price-parts dd {
+  margin: 0;
+}

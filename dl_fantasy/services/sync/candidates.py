@@ -114,6 +114,17 @@ def store_lobbies(db: Session, matches: list[dict[str, Any]]) -> Stored:
     return Stored(new, skipped, hero_ids)
 
 
+def import_by_id(db: Session, match_id: int, data: dict[str, Any]) -> Match:
+    """Import a match someone looked up themselves.
+
+    Its lobby is saved too, as if the sync had found it, because that is where the
+    winner is kept. Raises ``MatchImportError``. The caller commits.
+    """
+    match = deadlock_api.import_match_data(db, match_id, data)
+    store_lobbies(db, [data.get("match_info") or data])
+    return match
+
+
 @dataclass
 class Side:
     team: Team | None = None

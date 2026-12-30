@@ -37,6 +37,9 @@ class Stat(StrEnum):
 HEAVY_STATS = frozenset({Stat.DAMAGE, Stat.HEALING, Stat.NET_WORTH})
 HEAVY_DIVISOR = 1000
 
+# What items cost in the game's shop, by tier.
+ITEM_PRICES = (800, 1600, 3200, 6400)
+
 # The seed/default point values, keyed by :class:`Stat` value.
 DEFAULT_SCHEME_POINTS: dict[str, int] = {
     Stat.KILLS.value: 3,
@@ -120,6 +123,9 @@ class Item(Base):
     # placeholder for unknown keys.
     icon: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
 
+    # Added to a player's price, in souls: one of the in-game tiers, ITEM_PRICES.
+    price: Mapped[int] = mapped_column(default=800)
+
     effects: Mapped[list[ItemEffect]] = relationship(
         back_populates="item",
         cascade="all, delete-orphan",
@@ -132,24 +138,18 @@ class Item(Base):
 
 
 class UserScore(Base):
-    """A user team's computed score for a tournament under a scoring scheme.
+    """What a user team scored in its week, over all regions.
 
-    ``total`` plus an immutable ``breakdown`` JSON snapshot of how every player
-    scored (raw stats, item effects and per-stat points). Scores are computed
-    once and not updated in place; admin *test* scores are never stored here.
+    ``total`` plus a ``breakdown`` JSON snapshot of how every player scored (raw
+    stats, item effects and per-stat points). Scoring the week again replaces it;
+    admin *test* scores are never stored here.
     """
 
     __tablename__: str = "user_scores"
-    __table_args__: tuple[UniqueConstraint, ...] = (
-        UniqueConstraint("user_team_id", "tournament_id", "scoring_scheme_id"),
-    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_team_id: Mapped[int] = mapped_column(
-        ForeignKey("user_teams.id", ondelete="CASCADE")
-    )
-    tournament_id: Mapped[int] = mapped_column(
-        ForeignKey("tournaments.id", ondelete="CASCADE")
+        ForeignKey("user_teams.id", ondelete="CASCADE"), unique=True
     )
     scoring_scheme_id: Mapped[int] = mapped_column(
         ForeignKey("scoring_schemes.id", ondelete="RESTRICT")
@@ -157,11 +157,11 @@ class UserScore(Base):
     total: Mapped[float] = mapped_column(Float, default=0.0)
     breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
 
-    user_team: Mapped[UserTeam] = relationship(passive_deletes=True)
+    user_team: Mapped[UserTeam] = relationship(back_populates="score")
 
     @override
     def __repr__(self) -> str:
         return (
             f"UserScore(id={self.id!r}, user_team_id={self.user_team_id!r}, "
-            f"tournament_id={self.tournament_id!r}, total={self.total!r})"
+            f"total={self.total!r})"
         )

@@ -450,6 +450,44 @@ body:has(.admin) {
   opacity: 0.45;
 }
 
+/* An "i" with a tooltip. It opens below: the table's edge would cut it off above. */
+.admin-info {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  margin-left: 0.3rem;
+  font: italic 0.7rem Georgia, serif;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  cursor: help;
+}
+
+.admin-info__tooltip {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: -0.5rem;
+  width: 14rem;
+  padding: 0.4rem 0.6rem;
+  font: 400 0.8125rem/1.4 var(--dl-font-sans, sans-serif);
+  white-space: normal;
+  color: var(--a-surface);
+  background: var(--a-text);
+  border-radius: 6px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.admin-info:is(:hover, :focus-visible) .admin-info__tooltip {
+  visibility: visible;
+}
+
+/* Over the headers after it. */
+.admin-data__scroll > .admin-table > thead th:has(.admin-info:is(:hover, :focus-visible)) {
+  z-index: 2;
+}
+
 .admin-table th[aria-sort] {
   color: var(--a-text);
 }

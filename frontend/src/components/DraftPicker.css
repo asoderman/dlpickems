@@ -143,6 +143,34 @@
   color: var(--dl-choice);
 }
 
+.draft-picker__souls {
+  margin: calc(14 * var(--px)) 0 0 calc(3 * var(--px));
+  font-size: calc(44 * var(--px));
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Mirrors the title, for the countdown and the rules. */
+.draft-picker__aside {
+  position: absolute;
+  right: calc(72 * var(--px));
+  top: calc(172 * var(--px));
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+}
+
+/* No room beside the wheel: above it instead. */
+@media (max-width: 60rem) {
+  .draft-picker__aside {
+    top: auto;
+    right: 50%;
+    bottom: calc(100% - 130 * var(--px));
+    width: max-content;
+    transform: translateX(50%);
+  }
+}
+
 /* ---- Re-roll (#ReRollPanel), centred under the top medallion ---- */
 
 .draft-picker__center {
@@ -156,6 +184,8 @@
 }
 
 .draft-picker__reroll {
+  display: flex;
+  gap: 0.5em;
   font-family: var(--dl-font-oracle);
   font-weight: 700;
   font-size: calc(30 * var(--px));
@@ -170,10 +200,26 @@
     border-color 120ms;
 }
 
-.draft-picker__reroll:hover,
+.draft-picker__reroll:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.draft-picker__reroll:not(:disabled):hover,
 .draft-picker__reroll:focus-visible {
   background: rgb(60 55 50 / 0.5);
   border-color: rgb(230 224 214 / 0.85);
+}
+
+.draft-picker__note {
+  width: max-content;
+  max-width: calc(520 * var(--px));
+  margin: calc(8 * var(--px)) 0 0;
+  font-family: var(--dl-font-sans);
+  font-size: max(0.75rem, calc(20 * var(--px)));
+  line-height: 1.25;
+  text-align: center;
+  text-shadow: 0 0 4px #000;
 }
 
 /* ---- Drafted players, centred under the re-roll button ---- */
@@ -216,6 +262,127 @@
 .medallion[data-color='spirit'] {
   --c: var(--dl-spirit);
   --hover-rotate: 6deg;
+}
+
+/*
+ * The reveal and selection of .DraftOption in citadel_item_draft_panel.vcss: one
+ * option every 0.4s, clockwise, uncovered from the centre by a ragged mask. The
+ * game moves a threshold over a greyscale mask; growing its outline looks the same.
+ */
+.medallion {
+  animation: medallion-reveal 0.4s calc(0.2s + 0.4s * var(--index)) backwards;
+}
+
+.medallion[data-high-tier='true'] {
+  animation-name: medallion-reveal-fancy;
+}
+
+.medallion__button {
+  mask: url('../assets/textures/draft/ring_reveal_mask.webp') center / 200% 200%
+    no-repeat;
+  animation: medallion-uncover 0.24s calc(0.2s + 0.4s * var(--index)) backwards;
+}
+
+.medallion[data-state='picked'] {
+  z-index: 5;
+  animation: medallion-select 0.8s forwards;
+}
+
+.medallion[data-state='dismissed'] {
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+  transition: opacity 100ms;
+}
+
+@keyframes medallion-uncover {
+  from {
+    mask-size: 0% 0%;
+  }
+}
+
+/* Hidden, not just transparent, so nobody clicks what isn't there yet. */
+@keyframes medallion-reveal {
+  0% {
+    visibility: hidden;
+    opacity: 0;
+    scale: 0.5;
+  }
+  40% {
+    opacity: 1;
+    scale: 1.1;
+  }
+  60% {
+    scale: 1.05;
+  }
+}
+
+@keyframes medallion-reveal-fancy {
+  0% {
+    visibility: hidden;
+    scale: 0.5;
+  }
+  40% {
+    scale: 1.5;
+    rotate: 0deg;
+    filter: brightness(1);
+  }
+  60% {
+    scale: 1.2;
+    rotate: 10deg;
+    filter: brightness(3);
+  }
+}
+
+@keyframes medallion-select {
+  0% {
+    scale: 1;
+  }
+  5%,
+  70% {
+    opacity: 1;
+    scale: 1.3;
+    rotate: -2deg;
+    filter: brightness(1.5);
+  }
+  100% {
+    opacity: 0;
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .medallion,
+  .medallion[data-high-tier='true'],
+  .medallion[data-state='picked'],
+  .medallion__button {
+    animation: none;
+  }
+}
+
+.medallion[data-affordable='false'] :is(.medallion__ring, .medallion__image) {
+  filter: grayscale(0.8) brightness(0.55);
+}
+
+.medallion[data-affordable='false'] .medallion__price .souls {
+  color: #ff8a80;
+}
+
+.medallion[data-affordable='false'] .medallion__button {
+  cursor: not-allowed;
+}
+
+.medallion__price {
+  position: absolute;
+  left: 50%;
+  top: calc(56 * var(--px));
+  transform: translateX(-50%);
+  font-family: var(--dl-font-oracle);
+  font-weight: 700;
+  font-size: calc(30 * var(--px));
+  line-height: 1;
+  text-shadow: 0 0 calc(6 * var(--px)) #000;
 }
 
 .medallion__button {
@@ -311,6 +478,12 @@
   transform: translateX(-50%) rotate(-2deg);
 }
 
+/* "Random NA qualifying player" */
+.medallion__name--long {
+  width: calc(260 * var(--px));
+  font-size: calc(25 * var(--px));
+}
+
 .medallion__tooltip {
   position: absolute;
   left: 50%;
@@ -338,6 +511,11 @@
 .medallion:hover .medallion__tooltip,
 .medallion:has(:focus-visible) .medallion__tooltip {
   visibility: visible;
+  transition-delay: 0s;
+}
+
+.medallion[data-state='picked'] :is(.medallion__tooltip, .medallion__item-tooltip) {
+  visibility: hidden;
   transition-delay: 0s;
 }
 

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useListFetch } from '../../hooks/useFetch'
+import { formatNumber } from '../../format'
 import { summarizeEffect } from '../../itemEffects'
-import type { Item, ItemCreate } from '../../types'
+import type { Balance, Item, ItemCreate } from '../../types'
 import { ItemIcon } from '../ItemIcon'
 import { AdminField } from './AdminField'
 import { AdminToast } from './AdminToast'
@@ -9,17 +10,24 @@ import { DataTable, type DataTableColumn } from './DataTable'
 import { DeleteButton } from './DeleteButton'
 import { InlineEdit } from './InlineEdit'
 import { ItemForm, type ItemDraft } from './ItemForm'
+import { averagePoints, itemValue, signedPoints } from './itemValue'
 import { send } from './request'
 import { STAT_OPTIONS } from './stats'
 import { useAdminAction } from './useAdminAction'
 
 /**
  * Admin tab for items: edit names and descriptions in place, and open a row
- * for its icon and effects.
+ * for its icon, price and effects.
  */
 export function ManageItemsTab() {
   const items = useListFetch<Item[]>('/items')
+  // Averages to judge items by. The list works without them.
+  const balance = useListFetch<Balance>('/scores/balance')
   const { status, run, dismiss } = useAdminAction()
+  const valueOf = (item: Pick<Item, 'effects' | 'price'> & { id?: number }) =>
+    balance.data === null || balance.data.games === 0 || items.data === null
+      ? null
+      : itemValue(item, items.data, balance.data)
 
   const [search, setSearch] = useState('')
   const [stat, setStat] = useState('')
@@ -87,6 +95,32 @@ export function ManageItemsTab() {
       render: (item) => item.effects.map(summarizeEffect).join('; ') || '—',
     },
     {
+      header: 'Price',
+      numeric: true,
+      value: (item) => item.price,
+      render: (item) => formatNumber(item.price),
+    },
+    {
+      header: 'Points / game',
+      numeric: true,
+      value: (item) => valueOf(item)?.perGame ?? null,
+      render: (item) => signedPoints(valueOf(item)?.perGame ?? 0),
+    },
+    {
+      header: 'Per 800 souls',
+      numeric: true,
+      value: (item) => valueOf(item)?.perTier ?? null,
+      render: (item) => signedPoints(valueOf(item)?.perTier ?? 0),
+    },
+    {
+      header: 'Balance',
+      hint: 'Calculated by averaging the stats of all imported matches.',
+      value: (item) => valueOf(item)?.warning ?? null,
+      render: (item) => (
+        <span className="admin-warning">{valueOf(item)?.warning}</span>
+      ),
+    },
+    {
       header: '',
       numeric: true,
       render: (item) => (
@@ -111,8 +145,16 @@ export function ManageItemsTab() {
     <section>
       <h2>Items</h2>
       <p className="admin-hint">
-        Click a name or description to edit it, or open a row for its icon and effects.
+        Click a name or description to edit it, or open a row for its icon, price and effects.
       </p>
+      {balance.data !== null && balance.data.games > 0 && (
+        <p className="admin-hint">
+          Points / game is what an item adds for an average player, who scores{' '}
+          {averagePoints(balance.data).toFixed(1)} without items, going by{' '}
+          {formatNumber(balance.data.games)} player games. The balance column points out
+          items worth over 3 times more or less for their price than is typical.
+        </p>
+      )}
 
       <details className="admin-card admin-create">
         <summary>New item</summary>
@@ -134,6 +176,7 @@ export function ManageItemsTab() {
           name={createName}
           submitLabel="Create"
           disabled={createName.trim() === ''}
+          valueOf={valueOf}
           onSubmit={create}
         />
       </details>
@@ -171,7 +214,8 @@ export function ManageItemsTab() {
           <ItemForm
             item={item}
             name={item.name}
-            submitLabel="Save icon and effects"
+            submitLabel="Save"
+            valueOf={(draft) => valueOf({ ...draft, id: item.id })}
             onSubmit={(draft) => void patch(item, draft)}
           />
         )}

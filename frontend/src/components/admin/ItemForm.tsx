@@ -1,21 +1,29 @@
 import { useState } from 'react'
+import { ITEM_PRICES } from '../../constants'
+import { formatNumber } from '../../format'
 import { statLabel } from '../../itemEffects'
 import type { Item, StatEffect } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminSelect } from './AdminSelect'
 import { IconPicker } from './IconPicker'
+import { signedPoints, type ItemValue } from './itemValue'
 import { STAT_OPTIONS } from './stats'
 
 type EffectRow = { id: number; stat: string; multiplier: string; add_points: string }
 
-export type ItemDraft = { icon: string | null; effects: StatEffect[] }
+export type ItemDraft = {
+  icon: string | null
+  price: number
+  effects: StatEffect[]
+}
 
-/** An item's icon and effects. Its name and description are edited elsewhere. */
+/** An item's icon, price and effects. Its name and description are edited elsewhere. */
 export function ItemForm({
   item,
   name,
   submitLabel,
   disabled = false,
+  valueOf,
   onSubmit,
 }: {
   item?: Item
@@ -23,9 +31,12 @@ export function ItemForm({
   name: string
   submitLabel: string
   disabled?: boolean
+  /** What the item is worth as entered; null until that can be told. */
+  valueOf: (draft: ItemDraft) => ItemValue | null
   onSubmit: (draft: ItemDraft) => void
 }) {
   const [icon, setIcon] = useState(item?.icon ?? null)
+  const [price, setPrice] = useState(String(item?.price ?? ITEM_PRICES[0]))
   const [effects, setEffects] = useState<EffectRow[]>(() =>
     (item?.effects ?? [{ stat: 'damage', multiplier: 1, add_points: 0 }]).map(
       (effect, id) => ({
@@ -43,6 +54,17 @@ export function ItemForm({
 
   // The backend keeps one effect per stat.
   const repeated = new Set(effects.map((row) => row.stat)).size < effects.length
+
+  const draft: ItemDraft = {
+    icon,
+    price: Number(price),
+    effects: effects.map((effect) => ({
+      stat: effect.stat,
+      multiplier: Number(effect.multiplier),
+      add_points: Number(effect.add_points),
+    })),
+  }
+  const value = incomplete || repeated ? null : valueOf(draft)
 
   function setEffect(id: number, patch: Partial<EffectRow>) {
     setEffects((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
@@ -64,17 +86,19 @@ export function ItemForm({
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        onSubmit({
-          icon,
-          effects: effects.map((effect) => ({
-            stat: effect.stat,
-            multiplier: Number(effect.multiplier),
-            add_points: Number(effect.add_points),
-          })),
-        })
+        onSubmit(draft)
       }}
     >
       <IconPicker value={icon} onChange={setIcon} name={name} />
+      <AdminSelect
+        label="Price (souls)"
+        value={price}
+        onChange={setPrice}
+        options={ITEM_PRICES.map((tier) => ({
+          value: String(tier),
+          label: formatNumber(tier),
+        }))}
+      />
       <h3>Effects</h3>
       {effects.length === 0 && <p className="admin-hint">No effects.</p>}
       {effects.map((effect) => (
@@ -108,6 +132,15 @@ export function ItemForm({
           </button>
         </div>
       ))}
+      {value !== null && (
+        <p data-testid="item-value">
+          Adds about <strong>{signedPoints(value.perGame)}</strong> points in an average
+          game, or {signedPoints(value.perTier)} per 800 souls.{' '}
+          {value.warning !== null && (
+            <span className="admin-warning">{value.warning}</span>
+          )}
+        </p>
+      )}
       {repeated && <p className="error">Use each stat only once.</p>}
       <div className="admin-row">
         <button type="button" onClick={addEffect}>

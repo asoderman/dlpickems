@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from dl_fantasy.db import SessionLocal, create_tables
 from dl_fantasy.services import deadlock_api
+from dl_fantasy.services.sync import candidates
 
 DEFAULT_SEED_DIR = Path(__file__).resolve().parent.parent / "seed_data" / "matches"
 
@@ -33,7 +34,7 @@ def import_seed_matches(session: Session, seed_dir: Path) -> int:
         match_id = int(path.stem)
         data = json.loads(path.read_text(encoding="utf-8"))
         try:
-            deadlock_api.import_match_data(session, match_id, data)
+            candidates.import_by_id(session, match_id, data)
             session.commit()
             match_count += 1
             print(f"Imported match {match_id}.")

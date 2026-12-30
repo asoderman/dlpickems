@@ -3,14 +3,17 @@ import { Link, useSearchParams } from 'react-router-dom'
 import '../components/admin/admin.css'
 import { AdminsTab } from '../components/admin/AdminsTab'
 import { AdminNav } from '../components/admin/AdminNav'
+import { ManageDraftsTab } from '../components/admin/ManageDraftsTab'
 import { ManageItemsTab } from '../components/admin/ManageItemsTab'
 import { ManageMatchesTab } from '../components/admin/ManageMatchesTab'
 import { ManagePlayersTab } from '../components/admin/ManagePlayersTab'
 import { ManageScoringSchemesTab } from '../components/admin/ManageScoringSchemesTab'
 import { ManageTeamsTab } from '../components/admin/ManageTeamsTab'
 import { ManageTournamentsTab } from '../components/admin/ManageTournamentsTab'
+import { PlayerValuesTab } from '../components/admin/PlayerValuesTab'
 import { ReviewTab } from '../components/admin/ReviewTab'
 import { TestScoringTab } from '../components/admin/TestScoringTab'
+import { WeeklyDraftTab } from '../components/admin/WeeklyDraftTab'
 import { SignInPrompt } from '../components/SignIn'
 import { SitePage } from '../components/SitePage'
 import { useSession } from '../hooks/useSession'
@@ -20,7 +23,13 @@ type Tab = { id: string; label: string; Content: ComponentType }
 const REVIEW: Tab = { id: 'review', label: 'Review', Content: ReviewTab }
 
 const GROUPS: { label: string; tabs: Tab[] }[] = [
-  { label: 'Night Shift', tabs: [REVIEW] },
+  {
+    label: 'Night Shift',
+    tabs: [
+      REVIEW,
+      { id: 'weekly-draft', label: 'Weekly draft', Content: WeeklyDraftTab },
+    ],
+  },
   {
     label: 'Manage',
     tabs: [
@@ -28,6 +37,7 @@ const GROUPS: { label: string; tabs: Tab[] }[] = [
       { id: 'teams', label: 'Teams', Content: ManageTeamsTab },
       { id: 'matches', label: 'Matches', Content: ManageMatchesTab },
       { id: 'tournaments', label: 'Tournaments', Content: ManageTournamentsTab },
+      { id: 'drafts', label: 'Drafts', Content: ManageDraftsTab },
     ],
   },
   {
@@ -35,6 +45,7 @@ const GROUPS: { label: string; tabs: Tab[] }[] = [
     tabs: [
       { id: 'scoring-schemes', label: 'Schemes', Content: ManageScoringSchemesTab },
       { id: 'items', label: 'Items', Content: ManageItemsTab },
+      { id: 'player-values', label: 'Player values', Content: PlayerValuesTab },
       { id: 'test-scoring', label: 'Test scoring', Content: TestScoringTab },
     ],
   },

@@ -52,6 +52,8 @@ export type Item = {
   description: string
   /** In-game icon key, e.g. `weapon/glass_cannon` (see itemIcons.ts). */
   icon: string | null
+  /** In souls: 800, 1600, 3200 or 6400, as in the game's shop. */
+  price: number
   effects: StatEffect[]
 }
 
@@ -59,6 +61,7 @@ export type ItemCreate = {
   name: string
   description?: string
   icon?: string | null
+  price?: number
   effects?: StatEffect[]
 }
 
@@ -133,31 +136,75 @@ export type PlayerMatch = RecentMatch & {
   tournament_name: string | null
 }
 
-/** A player on a user's team, with what they were drafted with. */
-export type DraftedPlayer = {
-  id: number
+/** Someone who can be drafted. */
+type Draftable = {
+  /** Null for a random qualifying player whose team is not known yet. */
+  id: number | null
   name: string
   team_id: number | null
+  /** Set for random qualifying players, also once it is known who they are. */
+  qualifier_region: Region | null
   /** Null for players that were not added through the draft. */
   price: number | null
   items: Item[]
 }
 
-export type DraftPlayer = DraftedPlayer & {
+/** A player on a user's team, with what they were drafted with. */
+export type DraftedPlayer = Draftable & {
+  /** Their place on the team; what to name when selling them. */
+  slot_id: number
+}
+
+/** A player on offer. */
+export type DraftPlayer = Draftable & {
+  /** Their position in the offer; what to name when drafting them. */
+  choice: number
+  /** Includes the items. */
   price: number
+  /** What the price is made up of; `item_id` is set for the items' prices. */
+  price_parts: { label: string; item_id: number | null; price: number }[]
   /** Up to three, newest first. */
   recent_matches: RecentMatch[]
 }
 
-export type DraftOffer = {
-  id: number
-  players: DraftPlayer[]
-  items: Item[]
+export type Draft = {
+  /** Null when the draft isn't open, or they missed it. */
+  team: UserTeam | null
+  souls: number
+  /** Filled at random, so it can't be changed any more. */
+  autofilled: boolean
+  offer_id: number
+  /** Empty when the team is full. */
+  offer: DraftPlayer[]
+  /** They can't afford anyone; the empty places can be filled at random. */
+  can_fill: boolean
 }
 
-export type DraftAccept = {
-  offer_id: number
-  player_id: number
+/** A week to try the demo with; `starts_on` names it in requests. */
+export type DemoWeek = { starts_on: string; name: string }
+
+export type DraftInfo = {
+  week: {
+    name: string
+    /** When the first region starts to play. */
+    starts_at: string
+    /** When teams can no longer be changed. */
+    locks_at: string
+    /** Waiting until every region's teams are known. */
+    status: 'waiting' | 'open' | 'locked'
+  } | null
+  budget: number
+  lock_minutes: number
+  reroll_cost: number
+  price_per_game: number
+  twitch_channel: string
+  demo_weeks: DemoWeek[]
+}
+
+export type DraftSettings = {
+  budget: number
+  lock_minutes: number
+  twitch_channel: string
 }
 
 export type Team = {
@@ -188,6 +235,16 @@ export type UserTeam = {
   user_id: number
   /** In the order they were drafted. */
   players: DraftedPlayer[]
+  owner_name: string | null
+  week_name: string | null
+  /** Others can't see the players until the week locks. */
+  hidden: boolean
+  /** Null until the week is scored. */
+  score: number | null
+  breakdown: (Omit<TestPlayerScore, 'player_id'> & {
+    slot_id: number
+    player_id: number | null
+  })[]
 }
 
 export type PlayerMatchStats = {
@@ -291,8 +348,6 @@ export type TournamentSummary = {
   ends_at: string | null
   /** The teams taking part. */
   team_ids: number[]
-  /** Scoring schemes whose saved scores no longer match the stats. */
-  outdated_schemes: number[]
 }
 
 export type Tournament = {
@@ -302,12 +357,74 @@ export type Tournament = {
   matches: MatchSummary[]
 }
 
-/** A user team's place on the leaderboard. */
 export type LeaderboardRow = {
-  id: number
-  team_name: string
-  username: string
+  rank: number
+  user_id: number
+  user_name: string | null
+  /** Null when adding up several weeks. */
+  user_team_id: number | null
   points: number
+}
+
+export type Leaderboard = {
+  /** Scored weeks, newest first. */
+  weeks: { id: number; name: string }[]
+  /** How many are ranked; `rows` has only the best. */
+  total: number
+  rows: LeaderboardRow[]
+  mine: LeaderboardRow | null
+}
+
+/** A week people drafted for, as admins see it. */
+/** What a user drafted for a week, for admins to correct. */
+export type AdminDraft = {
+  id: number
+  user_id: number
+  user_name: string | null
+  souls: number
+  autofilled: boolean
+  players: DraftedPlayer[]
+  /** Null until the week is scored. */
+  score: number | null
+}
+
+export type WeekSummary = {
+  /** Null when nobody has started a draft. */
+  id: number | null
+  /** Names the week when scoring it. */
+  starts_on: string
+  name: string
+  status: 'waiting' | 'open' | 'locked'
+  ends_at: string
+  budget: number
+  teams: number
+  matches: number
+  /** The regions whose matches are not all imported. */
+  missing: Region[]
+  scored_at: string | null
+  /** Scoring it again could change the scores. */
+  outdated: boolean
+  /** Done, so the next draft can open. */
+  closed: boolean
+}
+
+/** Averages over every match, for judging prices and items. */
+export type Balance = {
+  games: number
+  average_stats: Record<StatKey, number>
+  points: Record<StatKey, number>
+  players: PlayerValue[]
+}
+
+export type PlayerValue = {
+  id: number
+  name: string
+  team_id: number | null
+  games: number
+  points_per_game: number
+  /** In the latest week with results. */
+  last_games: number
+  price: number
 }
 
 export type SyncStatus = {
