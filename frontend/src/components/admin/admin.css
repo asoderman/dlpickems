@@ -289,6 +289,15 @@ body:has(.admin) {
   line-height: 2.125rem;
 }
 
+/* Buttons that fill in the form below them. */
+.admin-templates {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 /* Controls inside a table cell. */
 .admin-assign,
 .admin-actions {

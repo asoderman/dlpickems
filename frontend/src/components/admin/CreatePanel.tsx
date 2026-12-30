@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 /** A folded-away form for adding a row. Enter submits it. */
 export function CreatePanel({
@@ -6,14 +6,17 @@ export function CreatePanel({
   disabled = false,
   onSubmit,
   children,
+  ref,
 }: {
   title: string
   disabled?: boolean
   onSubmit: () => void
   children: ReactNode
+  /** For opening the form from elsewhere on the page. */
+  ref?: Ref<HTMLDetailsElement>
 }) {
   return (
-    <details className="admin-card admin-create">
+    <details ref={ref} className="admin-card admin-create">
       <summary>{title}</summary>
       <form
         className="admin-row"

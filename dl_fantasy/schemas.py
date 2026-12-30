@@ -590,6 +590,16 @@ class TournamentAddMatch(BaseModel):
     match_id: Int32
 
 
+class MissingWeek(BaseModel):
+    """A Night Shift that was not added yet, to fill in the form with."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    number: int
+    name: str
+    starts_at: datetime
+
+
 class TournamentSummary(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -602,6 +612,8 @@ class TournamentSummary(BaseModel):
     ends_at: datetime | None = None
     # The teams taking part.
     team_ids: list[int] = Field(default_factory=list)
+    # The Night Shift a week earlier, when it was not added.
+    missing_before: MissingWeek | None = None
 
 
 class Tournament(BaseModel):

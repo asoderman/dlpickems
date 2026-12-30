@@ -47,6 +47,7 @@ from dl_fantasy.models import (
     UserTeam,
 )
 from dl_fantasy.services import avatars, seed, sessions, steam_auth, steam_ids
+from dl_fantasy.services.sync import schedule
 
 STEAM_ID = 76561197960265729
 KILLS = 10
@@ -317,6 +318,52 @@ def test_only_admins_download_the_admin_page(
     page.goto(f"{site}/admin")
     expect(page.get_by_role("link", name="Weekly draft")).to_be_visible()
     assert any("AdminTabs" in url for url in files)
+
+
+def test_admin_adds_the_week_before_a_tournament(
+    site: str, browser: Browser, database: sessionmaker[Session]
+) -> None:
+    starts_at = datetime(2026, 12, 30, 21, tzinfo=UTC)
+    name = "Deadlock Night Shift #{} - Europe"
+    with database() as db:
+        schedule.ensure_schedules(db)
+        tournament = Tournament(name=name.format(69), region=Region.EU)
+        db.add(tournament)
+        db.flush()
+        db.add(
+            TournamentEvent(
+                tournament_id=tournament.id,
+                region=Region.EU,
+                series_number=69,
+                starts_at=starts_at,
+                ends_at=starts_at + timedelta(hours=5),
+            )
+        )
+        db.commit()
+
+    page = _open(browser, site)
+    _sign_in_as_admin(page, site, database)
+    page.goto(f"{site}/admin")
+    page.get_by_role("link", name="Tournaments", exact=True).click()
+    page.get_by_role("searchbox", name="Search tournaments").fill("#69")
+    page.get_by_text("New tournament", exact=True).click()
+    expect(page.get_by_role("button", name="APAC", exact=True)).to_be_disabled()
+    page.get_by_role("button", name="EU #68", exact=True).click()
+    expect(page.get_by_label("Name", exact=True)).to_have_value(name.format(68))
+    page.get_by_role("button", name="Create", exact=True).click()
+
+    # The new row opens for its teams, and both places offer the week before it.
+    expect(page.get_by_role("heading", name="Participants")).to_be_in_viewport()
+    expect(page.get_by_role("button", name="EU #67", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Add the week before (#67)").click()
+    expect(page.get_by_label("Name", exact=True)).to_have_value(name.format(67))
+    with database() as db:
+        added = db.scalars(
+            select(TournamentEvent).where(TournamentEvent.series_number == 68)
+        ).one()
+        assert added.region is Region.EU
+        assert added.starts_at == starts_at - timedelta(days=7)
+        assert added.tournament.name == name.format(68)
 
 
 def test_pages_that_cannot_be_shown_say_so(

@@ -70,6 +70,8 @@ export type TournamentSummary = {
   ends_at: string | null
   /** The teams taking part. */
   team_ids: number[]
+  /** The Night Shift a week earlier, when it was not added. */
+  missing_before: { number: number; name: string; starts_at: string } | null
 }
 
 export type Tournament = {

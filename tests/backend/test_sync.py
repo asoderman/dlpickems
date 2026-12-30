@@ -225,6 +225,41 @@ def test_skip_week_moves_later_events_too(db: Session):
         schedule.skip_week(db, events[0], datetime(2027, 3, 12, tzinfo=UTC))
 
 
+def test_tournaments_offer_the_missing_week_before(
+    admin_client: TestClient, db: Session
+):
+    berlin = schedule.get_schedule(db, Region.EU)
+    berlin.timezone, berlin.start_time = "Europe/Berlin", "21:00"
+    # Renamed, so only its number tells that it was added.
+    kept = schedule.create_event(db, Region.EU, 68, date(2027, 3, 24))
+    kept.tournament.name = "Holiday Shift"
+    _ = schedule.create_event(db, Region.EU, 69, date(2027, 3, 31))
+    _ = schedule.create_event(db, Region.APAC, 1, date(2027, 3, 31))
+    db.commit()
+    cup = {"name": "Cup #3", "region": "EU", "starts_at": "2027-04-10T19:00:00Z"}
+    assert admin_client.post("/api/tournaments", json=cup).status_code == 201
+
+    def missing() -> dict[str, Any]:
+        rows = admin_client.get("/api/tournaments").json()
+        return {
+            row["name"]: row["missing_before"] for row in rows if row["missing_before"]
+        }
+
+    # Nothing before #69, the first APAC one, or a cup outside the series.
+    before = missing()
+    assert list(before) == ["Holiday Shift"]
+    assert before["Holiday Shift"]["number"] == 67
+
+    db.delete(kept.tournament)
+    db.commit()
+    before = missing()["Deadlock Night Shift #69 - Europe"]
+    assert before["name"] == "Deadlock Night Shift #68 - Europe"
+    # Still 9pm in Berlin, where the clocks changed in between.
+    assert datetime.fromisoformat(before["starts_at"]) == datetime(
+        2027, 3, 24, 20, tzinfo=UTC
+    )
+
+
 def test_renumbering_an_event_shifts_later_ones(db: Session):
     now = datetime(2026, 12, 26, tzinfo=UTC)
     schedule.ensure_upcoming(db, now)

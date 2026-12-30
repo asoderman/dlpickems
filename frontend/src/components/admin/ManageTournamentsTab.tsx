@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type {
@@ -24,7 +24,12 @@ import { matchesRegion, REGION_OPTIONS } from './regions'
 import { formatTime, fromInputTime, toInputTime } from './time'
 import { TournamentTeams } from './TournamentTeams'
 import { useAdminAction } from './useAdminAction'
-import type { TournamentPatch, TournamentSummary } from './types'
+import type { Tournament, TournamentPatch, TournamentSummary } from './types'
+
+/** Scroll to the table row that a panel opened under. */
+function scrollToRow(panel: HTMLElement | null) {
+  panel?.closest('tr')?.previousElementSibling?.scrollIntoView({ block: 'start' })
+}
 
 /**
  * Admin tab for tournaments: edit names, regions and start times in place, and
@@ -41,10 +46,12 @@ export function ManageTournamentsTab() {
   const [search, setSearch] = useState('')
   const [region, setRegion] = useState('')
   const [openId, setOpenId] = useState<number | null>(null)
+  const [createdId, setCreatedId] = useState<number | null>(null)
 
   const [createName, setCreateName] = useState('')
   const [createRegion, setCreateRegion] = useState('')
   const [createStart, setCreateStart] = useState('')
+  const createPanel = useRef<HTMLDetailsElement>(null)
 
   const teamNames = new Map((teams.data ?? []).map((team) => [team.id, team.name]))
   const teamsOf = (tournament: TournamentSummary) =>
@@ -69,6 +76,28 @@ export function ManageTournamentsTab() {
       await send('PATCH', `/tournaments/${tournament.id}`, changes)
       await tournaments.reload()
     }, done)
+
+  /** Fill in the form for the week before a tournament, to check and create. */
+  function prefillWeekBefore(tournament: TournamentSummary) {
+    const previous = tournament.missing_before
+    const panel = createPanel.current
+    if (previous === null || panel === null) return
+    setCreateName(previous.name)
+    setCreateRegion(tournament.region ?? '')
+    setCreateStart(toInputTime(previous.starts_at))
+    panel.open = true
+    panel.scrollIntoView({ block: 'nearest' })
+    // Enter then creates it.
+    panel.querySelector('input')?.focus({ preventScroll: true })
+  }
+
+  /** Per region, the tournament after its latest missing week. */
+  const templates = REGION_OPTIONS.map(({ value, label }) => {
+    const [after] = (tournaments.data ?? [])
+      .filter((row) => row.region === value && row.missing_before !== null)
+      .toSorted((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
+    return { region: value, label, after }
+  })
 
   const columns: DataTableColumn<TournamentSummary>[] = [
     {
@@ -155,7 +184,7 @@ export function ManageTournamentsTab() {
   function create() {
     const name = createName.trim()
     void run(async () => {
-      await send('POST', '/tournaments', {
+      const created = await send<Tournament>('POST', '/tournaments', {
         name,
         region: createRegion === '' ? null : createRegion,
         starts_at: createStart === '' ? null : fromInputTime(createStart),
@@ -164,6 +193,11 @@ export function ManageTournamentsTab() {
       setCreateRegion('')
       setCreateStart('')
       await tournaments.reload()
+      // Its teams come next, so show it even if a filter would hide it.
+      setSearch('')
+      if (!matchesRegion(created.region, region)) setRegion('')
+      setCreatedId(created.id)
+      setOpenId(created.id)
     }, `Created ${name}`)
   }
 
@@ -171,14 +205,37 @@ export function ManageTournamentsTab() {
     <section>
       <h2>Tournaments</h2>
       <p className="admin-hint">
-        Click a cell to edit it. To fill in a past tournament, set its start time, open
-        the row, add the teams that played, then find their matches.
+        Click a cell to edit it. To fill in a past week, pick its region under
+        &quot;New tournament&quot;, add the teams that played, then find their matches.
       </p>
       <CreatePanel
+        ref={createPanel}
         title="New tournament"
         disabled={createName.trim() === ''}
         onSubmit={create}
       >
+        <div className="admin-templates" role="group" aria-label="Fill in a past week">
+          <span className="admin-muted">Fill in a past week</span>
+          {templates.map(({ region: value, label, after }) => {
+            const previous = after?.missing_before ?? null
+            return (
+              <button
+                key={value}
+                type="button"
+                disabled={previous === null}
+                title={
+                  previous === null
+                    ? `No ${label} Night Shift is missing the week before it`
+                    : previous.name
+                }
+                onClick={() => after !== undefined && prefillWeekBefore(after)}
+              >
+                {label}
+                {previous !== null && ` #${previous.number}`}
+              </button>
+            )
+          })}
+        </div>
         <AdminField
           label="Name"
           value={createName}
@@ -221,7 +278,14 @@ export function ManageTournamentsTab() {
         openKey={openId}
         onOpen={setOpenId}
         renderDetail={(tournament) => (
-          <div>
+          <div ref={tournament.id === createdId ? scrollToRow : undefined}>
+            {tournament.missing_before !== null && (
+              <div className="admin-row">
+                <button type="button" onClick={() => prefillWeekBefore(tournament)}>
+                  Add the week before (#{tournament.missing_before.number})
+                </button>
+              </div>
+            )}
             <TournamentTeams
               tournament={tournament}
               teams={teams.data ?? []}
