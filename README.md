@@ -65,6 +65,9 @@ From a match to the leaderboard:
 2. An admin approves the real matches, which records every player's stats.
 3. Scoring a week multiplies those stats by the scoring scheme and each player's items,
    and stores the total with a breakdown.
+4. Everyone sees how their draft ranked, and what each player and item added, under
+   **Previous results**. The demo compares with simulated drafts instead
+   (`dl_fantasy/services/draft/simulate.py`).
 
 Every route's access level (public, signed in or admin) is listed in
 `tests/backend/test_access.py`, which fails for a route that isn't.
@@ -105,6 +108,14 @@ Shifts. The rules are on the site (`frontend/src/components/Rules.tsx`) and enfo
    cancelled or can't be imported, close the week there instead.
 
 To correct someone's draft, use **Drafts**.
+
+Items belong to sets, and the draft offers those of the active one. Under **Items**, make
+another set active, copy one to change it in peace, or export it to a JSON file.
+Importing such a file, here or on another server, always adds a new set. A new database
+starts with the set in `seed_data/items.json`.
+
+When a new version tracks more stats, matches imported before have zeros for them. Press
+**Re-import all matches** under **Matches** once to fill them in.
 
 The budget, the lock and the Twitch channel are set under **Weekly draft**, and item
 prices under **Items**, next to what each item is worth on average.

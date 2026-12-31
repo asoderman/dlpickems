@@ -6,11 +6,19 @@ from sqlalchemy.orm import selectinload
 
 from dl_fantasy import schemas
 from dl_fantasy.models import UserTeam, UserTeamPlayer
-from dl_fantasy.routers._auth import OptionalUser
+from dl_fantasy.routers._auth import CurrentUser, OptionalUser
 from dl_fantasy.routers._db import DbSession, not_found
+from dl_fantasy.services import results
 from dl_fantasy.services.draft import responses
 
 router = APIRouter(prefix="/user-teams", tags=["user-teams"])
+
+
+# Before the route below, which would take "mine" for an id.
+@router.get("/mine", response_model=list[schemas.UserResult])
+def list_my_results(db: DbSession, user: CurrentUser) -> list[schemas.UserResult]:
+    """The signed-in user's scored teams, newest week first."""
+    return results.of_user(db, user)
 
 
 @router.get("/{user_team_id}", response_model=schemas.UserTeam)

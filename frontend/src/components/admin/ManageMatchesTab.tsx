@@ -10,7 +10,7 @@ import { InlineSelect } from './InlineSelect'
 import { MatchDetail } from './MatchDetail'
 import { matchSummaryColumns } from './MatchSummaryColumns'
 import { useAdminAction } from './useAdminAction'
-import type { TournamentSummary } from './types'
+import type { MatchReimport, TournamentSummary } from './types'
 
 const NO_TOURNAMENT = 'none'
 
@@ -26,6 +26,7 @@ export function ManageMatchesTab() {
 
   const [valveId, setValveId] = useState('')
   const [importing, setImporting] = useState(false)
+  const [reimporting, setReimporting] = useState(false)
   // Remounts the open match so it reloads after being imported again.
   const [version, setVersion] = useState(0)
 
@@ -65,6 +66,22 @@ export function ManageMatchesTab() {
       setValveId('')
     }, `Imported match ${valveId}`)
     setImporting(false)
+  }
+
+  async function reimportAll() {
+    setReimporting(true)
+    await run(
+      async () => {
+        const result = await send<MatchReimport>('POST', '/matches/reimport')
+        await matches.reload()
+        setVersion((value) => value + 1)
+        return result
+      },
+      ({ updated, failed }) =>
+        `Imported ${updated} ${updated === 1 ? 'match' : 'matches'} again` +
+        (failed.length > 0 ? `. Could not fetch ${failed.join(', ')}` : ''),
+    )
+    setReimporting(false)
   }
 
   const setTournament = (match: MatchSummary, value: string) =>
@@ -145,6 +162,21 @@ export function ManageMatchesTab() {
           {importing ? 'Importing…' : 'Import'}
         </button>
       </form>
+
+      <div className="admin-card">
+        <button
+          type="button"
+          disabled={reimporting || !matches.data?.length}
+          onClick={() => void reimportAll()}
+        >
+          {reimporting ? 'Importing again…' : 'Re-import all matches'}
+        </button>
+        <p className="admin-hint">
+          Fetches the stats of every imported match again, to fill in ones that were not
+          tracked yet. Teams, tournaments and picked players stay as they are. Saved
+          scores only change when you score a week again.
+        </p>
+      </div>
 
       <DataTable
         columns={columns}

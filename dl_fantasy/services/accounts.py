@@ -24,6 +24,17 @@ STAT_FIELDS = (
     "player_damage",
     "healing",
     "net_worth",
+    "objective_damage",
+    "jungle_damage",
+    "denies",
+    "melee_kills",
+    "ability_kills",
+    "healing_prevented",
+    "barrier",
+    "damage_mitigated",
+    "gun_damage",
+    "spirit_damage",
+    "melee_damage",
 )
 
 

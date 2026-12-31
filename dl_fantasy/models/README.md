@@ -48,8 +48,10 @@ The data layer of the application.
   Player with different items. While a region's last team is unknown, it can stand
   for a "random qualifying player" instead.
 - **ScoringScheme** (`scoring.py`) — an admin-defined set of point values per
-  Stat (kills/deaths/assists per unit; damage/healing/net worth per 1k). One
-  scheme is marked default.
+  Stat (per unit, or per 1k for those in `HEAVY_STATS`, such as damage). Most stats
+  are worth nothing here and only count through items. One scheme is marked default.
+- **ItemSet** (`scoring.py`) — a named list of Items. New offers use the active one;
+  players keep the Items they were drafted with.
 - **Item** / **ItemEffect** (`scoring.py`) — a scorable modifier with
   admin-tunable :class:`ItemEffect` rows (a Stat plus a multiplier and/or
   additive per-unit points, which may be negative, e.g. a per-death penalty).

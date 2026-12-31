@@ -10,8 +10,19 @@ const statsColumns: AdminTableColumn<PlayerMatchStats>[] = [
   { header: 'Player', render: (stats) => stats.player_name },
   { header: 'K/D/A', render: (stats) => `${stats.kills}/${stats.deaths}/${stats.assists}` },
   { header: 'Player dmg', render: (stats) => stats.player_damage.toLocaleString() },
+  { header: 'Gun dmg', render: (stats) => stats.gun_damage.toLocaleString() },
+  { header: 'Spirit dmg', render: (stats) => stats.spirit_damage.toLocaleString() },
+  { header: 'Melee dmg', render: (stats) => stats.melee_damage.toLocaleString() },
   { header: 'Healing', render: (stats) => stats.healing.toLocaleString() },
   { header: 'Net worth', render: (stats) => stats.net_worth.toLocaleString() },
+  { header: 'Objective dmg', render: (stats) => stats.objective_damage.toLocaleString() },
+  { header: 'Jungle dmg', render: (stats) => stats.jungle_damage.toLocaleString() },
+  { header: 'Denies', render: (stats) => stats.denies },
+  { header: 'Melee kills', render: (stats) => stats.melee_kills },
+  { header: 'Ability kills', render: (stats) => stats.ability_kills },
+  { header: 'Heal prevented', render: (stats) => stats.healing_prevented.toLocaleString() },
+  { header: 'Barrier', render: (stats) => stats.barrier.toLocaleString() },
+  { header: 'Mitigated', render: (stats) => stats.damage_mitigated.toLocaleString() },
 ]
 
 /** Who played in one match, and the stats that count for each known player. */

@@ -5,11 +5,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from dl_fantasy import schemas
-from dl_fantasy.models import Item, ItemEffect
+from dl_fantasy.models import Item, ItemSet
 from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.routers._checks import ensure_unique_name
-from dl_fantasy.routers._db import DbSession, not_found
+from dl_fantasy.routers._db import DbSession, get_or_404, not_found
 from dl_fantasy.routers._retry import retry_if_changed
+from dl_fantasy.services import item_sets
 from dl_fantasy.services.draft import changes
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -41,28 +42,6 @@ def _to_item_response(item: Item) -> schemas.Item:
     )
 
 
-def _replace_effects(
-    item: Item, effects: list[schemas.StatEffect], db: Session
-) -> None:
-    """Replace the item's effects with the given list.
-
-    Clearing the collection marks the old rows for deletion via the
-    ``delete-orphan`` cascade. They are flushed out first: a single flush inserts
-    before it deletes, which breaks the one-effect-per-stat constraint.
-    """
-    item.effects.clear()
-    db.flush()
-    for effect in effects:
-        item.effects.append(
-            ItemEffect(
-                stat=effect.stat,
-                multiplier=effect.multiplier,
-                add_points=effect.add_points,
-            )
-        )
-    db.flush()
-
-
 @router.post(
     "",
     response_model=schemas.Item,
@@ -70,25 +49,42 @@ def _replace_effects(
     dependencies=[AdminOnly],
 )
 def create_item(payload: schemas.ItemCreate, db: DbSession) -> schemas.Item:
-    ensure_unique_name(db, Item, payload.name, label="item")
+    """Add an item to the given set, or else to the active one."""
+    item_set = (
+        item_sets.ensure_active(db)
+        if payload.item_set_id is None
+        else get_or_404(db, ItemSet, payload.item_set_id, "Item set")
+    )
+    within = Item.item_set_id == item_set.id
+    ensure_unique_name(db, Item, payload.name, label="item", within=within)
     item = Item(
+        item_set_id=item_set.id,
         name=payload.name,
         description=payload.description,
         icon=payload.icon or None,  # "" means no icon, as in update_item
         price=payload.price,
     )
     db.add(item)
-    _replace_effects(item, payload.effects, db)
+    item_sets.replace_effects(item, payload.effects, db)
     db.commit()
     return _to_item_response(_load_item(db, item.id))
 
 
-@router.get("", response_model=list[schemas.Item])
-def list_items(db: DbSession) -> list[schemas.Item]:
+def items_of(db: Session, item_set_id: int) -> list[schemas.Item]:
     items = db.scalars(
-        select(Item).options(selectinload(Item.effects)).order_by(Item.id)
+        select(Item)
+        .where(Item.item_set_id == item_set_id)
+        .options(selectinload(Item.effects))
+        .order_by(Item.id)
     )
     return [_to_item_response(item) for item in items]
+
+
+@router.get("", response_model=list[schemas.Item])
+def list_items(db: DbSession) -> list[schemas.Item]:
+    """The items of the active set."""
+    active = db.scalar(select(ItemSet.id).where(ItemSet.is_active))
+    return [] if active is None else items_of(db, active)
 
 
 @router.patch("/{item_id}", response_model=schemas.Item, dependencies=[AdminOnly])
@@ -98,7 +94,14 @@ def update_item(
     item = _load_item(db, item_id)
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
-        ensure_unique_name(db, Item, payload.name, label="item", exclude_id=item.id)
+        ensure_unique_name(
+            db,
+            Item,
+            payload.name,
+            label="item",
+            exclude_id=item.id,
+            within=Item.item_set_id == item.item_set_id,
+        )
         item.name = payload.name
     if "description" in fields and payload.description is not None:
         item.description = payload.description
@@ -107,7 +110,7 @@ def update_item(
     if payload.price is not None:
         item.price = payload.price
     if "effects" in fields and payload.effects is not None:
-        _replace_effects(item, payload.effects, db)
+        item_sets.replace_effects(item, payload.effects, db)
     db.commit()
     return _to_item_response(_load_item(db, item_id))
 

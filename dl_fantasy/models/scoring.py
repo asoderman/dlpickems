@@ -19,8 +19,7 @@ if TYPE_CHECKING:
 class Stat(StrEnum):
     """The stats a fantasy player scores points for in a match.
 
-    ``DAMAGE``, ``HEALING`` and ``NET_WORTH`` are "heavy" stats whose values are
-    large, so schemes and item effects express their point values *per 1000* and
+    Those in :data:`HEAVY_STATS` have large values, so schemes and item effects express their point values *per 1000* and
     the engine divides the raw stat by :data:`HEAVY_DIVISOR` before scoring.
     """
 
@@ -30,17 +29,43 @@ class Stat(StrEnum):
     DAMAGE = "damage"
     HEALING = "healing"
     NET_WORTH = "net_worth"
+    OBJECTIVE_DAMAGE = "objective_damage"
+    JUNGLE_DAMAGE = "jungle_damage"
+    DENIES = "denies"
+    MELEE_KILLS = "melee_kills"
+    ABILITY_KILLS = "ability_kills"
+    HEALING_PREVENTED = "healing_prevented"
+    BARRIER = "barrier"
+    DAMAGE_MITIGATED = "damage_mitigated"
+    GUN_DAMAGE = "gun_damage"
+    SPIRIT_DAMAGE = "spirit_damage"
+    MELEE_DAMAGE = "melee_damage"
 
 
 # Stats whose point values are expressed per 1000 units (e.g. "1 point per 1k
-# damage"). Kills/deaths/assists are scored per 1 unit.
-HEAVY_STATS = frozenset({Stat.DAMAGE, Stat.HEALING, Stat.NET_WORTH})
+# damage"). The others are scored per 1 unit.
+HEAVY_STATS = frozenset(
+    {
+        Stat.DAMAGE,
+        Stat.HEALING,
+        Stat.NET_WORTH,
+        Stat.OBJECTIVE_DAMAGE,
+        Stat.JUNGLE_DAMAGE,
+        Stat.HEALING_PREVENTED,
+        Stat.BARRIER,
+        Stat.DAMAGE_MITIGATED,
+        Stat.GUN_DAMAGE,
+        Stat.SPIRIT_DAMAGE,
+        Stat.MELEE_DAMAGE,
+    }
+)
 HEAVY_DIVISOR = 1000
 
 # What items cost in the game's shop, by tier.
 ITEM_PRICES = (800, 1600, 3200, 6400)
 
-# The seed/default point values, keyed by :class:`Stat` value.
+# The seed/default point values, keyed by :class:`Stat` value. Stats that are left out
+# are worth nothing by themselves, but items can still give points for them.
 DEFAULT_SCHEME_POINTS: dict[str, int] = {
     Stat.KILLS.value: 3,
     Stat.DEATHS.value: 0,
@@ -105,6 +130,23 @@ class ItemEffect(Base):
         )
 
 
+class ItemSet(Base):
+    """A named list of items. The draft offers items from the active one only.
+
+    Players keep the items they were drafted with when another set becomes active.
+    """
+
+    __tablename__: str = "item_sets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    is_active: Mapped[bool] = mapped_column(default=False)
+
+    @override
+    def __repr__(self) -> str:
+        return f"ItemSet(id={self.id!r}, name={self.name!r})"
+
+
 class Item(Base):
     """A modifier an admin attaches to a drafted player to tweak how they score.
 
@@ -114,9 +156,15 @@ class Item(Base):
     """
 
     __tablename__: str = "items"
+    __table_args__: tuple[UniqueConstraint, ...] = (
+        UniqueConstraint("item_set_id", "name"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(64), unique=True)
+    item_set_id: Mapped[int] = mapped_column(
+        ForeignKey("item_sets.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(64))
     description: Mapped[str] = mapped_column(String(255), default="")
     # Key of an extracted in-game item icon (frontend/src/assets/items/<key>.webp).
     # Not validated here: the frontend owns the icon set and falls back to a

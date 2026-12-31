@@ -10,10 +10,10 @@ import { SignInPrompt } from '../components/SignIn'
 import { SitePage } from '../components/SitePage'
 import { TwitchEmbed } from '../components/TwitchEmbed'
 import { MAX_TEAM_SIZE } from '../constants'
-import { useListFetch } from '../hooks/useFetch'
+import { useFetch, useListFetch } from '../hooks/useFetch'
 import { useSession } from '../hooks/useSession'
 import { useTeamsById } from '../hooks/useTeamsById'
-import type { Draft, DraftInfo, ScoringScheme } from '../types'
+import type { Draft, DraftInfo, ScoringScheme, UserResult } from '../types'
 
 export function IndexPage() {
   const { user, loading, error } = useSession()
@@ -90,6 +90,8 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
   const [changed, setChanged] = useState<Draft | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
   const teams = useTeamsById()
+  // Only for a link, which is left out if this fails.
+  const results = useFetch<UserResult[]>('/user-teams/mine')
   const draft = changed ?? saved.data
   const reloadDraft = saved.reload
 
@@ -126,6 +128,15 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
     void reload()
   }
 
+  const latest = results.data?.[0]
+  // Until the next draft opens, the team shown here has its own link.
+  const lastResult = latest !== undefined &&
+    latest.user_team_id !== draft.team?.id && (
+      <Link to={`/user-teams/${latest.user_team_id}`} className="last-result">
+        Your last result
+      </Link>
+    )
+
   const players = draft.team?.players ?? []
   const full = draft.autofilled || players.length >= MAX_TEAM_SIZE
   if (week?.status === 'open' && draft.team !== null && !full) {
@@ -144,6 +155,7 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
             <>
               <Countdown week={week} onLocked={() => void reload()} scale={0.8} />
               <RulesButton info={info} scheme={scheme} />
+              {lastResult}
             </>
           }
         />
@@ -178,6 +190,7 @@ function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
           )}
           {week !== null && <Countdown week={week} onLocked={() => void reload()} />}
           <RulesButton info={info} scheme={scheme} />
+          {lastResult}
         </div>
       </div>
     </SitePage>

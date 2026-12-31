@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
+import { STAT_KEYS } from '../../itemEffects'
 import type { ScoringScheme, StatKey } from '../../types'
 import { AdminField } from './AdminField'
 import { AdminToast } from './AdminToast'
@@ -17,9 +18,18 @@ const STAT_LABELS: Record<StatKey, string> = {
   damage: '1k damage',
   healing: '1k healing',
   net_worth: '1k net worth',
+  objective_damage: '1k objective damage',
+  jungle_damage: '1k jungle damage',
+  denies: 'Deny',
+  melee_kills: 'Melee kill',
+  ability_kills: 'Ability kill',
+  healing_prevented: '1k healing prevented',
+  barrier: '1k barrier',
+  damage_mitigated: '1k damage mitigated',
+  gun_damage: '1k gun damage',
+  spirit_damage: '1k spirit damage',
+  melee_damage: '1k melee damage',
 }
-
-const STAT_KEYS = Object.keys(STAT_LABELS) as StatKey[]
 
 /** Admin tab for scoring schemes: how many points each stat is worth. */
 export function ManageScoringSchemesTab() {
@@ -132,7 +142,8 @@ export function ManageScoringSchemesTab() {
     <section>
       <h2>Scoring schemes</h2>
       <p className="admin-hint">
-        Points for each stat, in whole numbers. Click a cell to edit it.
+        Points for each stat, in whole numbers. Click a cell to edit it. Items can give
+        points for a stat that is worth 0 here.
       </p>
 
       <CreatePanel title="New scheme" disabled={name.trim() === ''} onSubmit={create}>

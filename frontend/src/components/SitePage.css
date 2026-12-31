@@ -150,6 +150,40 @@ body:has(.site-page) {
   background: rgb(255 239 215 / 0.07);
 }
 
+/* Opaque, as the other columns scroll underneath. */
+.stats-table--fixed :is(th, td):nth-child(-n + 2) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #14160f;
+}
+
+/* These tables have many columns, so they get the room, and headers can wrap. */
+.site-page:has(.stats-table--fixed) {
+  max-width: 100rem;
+}
+
+.stats-table--fixed th[data-numeric='true'] {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+/* Next to the icon: its width and the cell's padding. */
+.stats-table--fixed :is(th, td):nth-child(2) {
+  left: 3.8rem;
+  /* Collapsed borders would scroll away. */
+  box-shadow: inset -1px 0 var(--line);
+}
+
+.stats-table--fixed th:nth-child(-n + 2) {
+  color: rgb(255 239 215 / 0.7);
+  opacity: 1;
+}
+
+.stats-table--fixed tbody tr:hover td:nth-child(-n + 2) {
+  background: #24251d;
+}
+
 /* The whole row is the link's click target. */
 .stats-table__row-link::after {
   content: '';
@@ -371,65 +405,6 @@ body:has(.site-page) {
   opacity: 0.75;
 }
 
-/* ---- User team ---- */
-
-.drafted-list {
-  display: grid;
-  gap: 0.6rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.drafted-list__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.5rem;
-  padding: 0.75rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.site-page .drafted-list__player {
-  flex: 0 0 15rem;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  text-decoration: none;
-}
-
-.drafted-list__items {
-  flex: 1 1 15rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.drafted-list__items li {
-  flex: 1 1 13rem;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.drafted-list__points {
-  margin: 0 0 0 auto;
-}
-
-.drafted-list__points strong {
-  font-family: var(--dl-font-oracle);
-  font-size: 1.5rem;
-}
-
-.stat-tiles + .drafted-list {
-  margin-top: 1rem;
-}
-
 /* ---- Draft: signed out, finished or locked, and the demo ---- */
 
 .landing__intro {
@@ -565,6 +540,13 @@ body:has(.site-page) {
   font-size: 2rem;
 }
 
+/* Also shown beside the draft, outside of `.site-page`. */
+a.last-result {
+  font-family: var(--dl-font-sans);
+  color: var(--dl-off-white);
+  text-underline-offset: 0.2em;
+}
+
 .demo-note {
   display: grid;
   margin: 0;
@@ -604,5 +586,14 @@ body:has(.site-page) {
 
   .site-page h1 {
     font-size: 2rem;
+  }
+
+  /* Room for all four columns of a user's results. */
+  .stats-table:has(.results-week) :is(th, td) {
+    padding-inline: 0.5rem;
+  }
+
+  .results-week {
+    white-space: normal;
   }
 }

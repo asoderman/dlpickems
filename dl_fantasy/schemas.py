@@ -109,12 +109,17 @@ class Item(ItemSummary):
     effects: list[StatEffect] = Field(default_factory=list)
 
 
-class ItemCreate(BaseModel):
+class ItemText(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     description: str = Field(default="", max_length=255)
     icon: str | None = Field(default=None, max_length=64)
+
+
+class ItemCreate(ItemText):
     price: ItemPrice = ITEM_PRICES[0]
     effects: StatEffects = Field(default_factory=list)
+    # Defaults to the active set.
+    item_set_id: Int32 | None = None
 
 
 class ItemPatch(BaseModel):
@@ -124,6 +129,52 @@ class ItemPatch(BaseModel):
     icon: str | None = Field(default=None, max_length=64)
     price: ItemPrice | None = None
     effects: StatEffects | None = None
+
+
+class ItemSetEntry(ItemText):
+    """An item in a file. Its price and effects can't be left out by accident."""
+
+    price: ItemPrice
+    effects: StatEffects
+
+
+def _unique_names(value: list[ItemSetEntry]) -> list[ItemSetEntry]:
+    names = [item.name for item in value]
+    if repeated := sorted({name for name in names if names.count(name) > 1}):
+        raise ValueError(f"these items are listed twice: {', '.join(repeated)}")
+    return value
+
+
+ItemSetEntries = Annotated[
+    list[ItemSetEntry], Field(max_length=500), AfterValidator(_unique_names)
+]
+ItemSetName = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class ItemSetFile(BaseModel):
+    """What the admin page exports and imports; ``seed_data/items.json`` is one."""
+
+    format: Literal["dl-fantasy-items"]
+    version: Annotated[int, Field(ge=1, le=1)]
+    name: ItemSetName
+    items: ItemSetEntries
+
+
+class ItemSetCreate(BaseModel):
+    name: ItemSetName
+    items: ItemSetEntries = Field(default_factory=list)
+
+
+class ItemSetPatch(BaseModel):
+    name: ItemSetName
+
+
+class ItemSetSummary(BaseModel):
+    id: int
+    name: str
+    is_active: bool
+    # How many items it has.
+    size: int
 
 
 class ScoringSchemeCreate(BaseModel):
@@ -398,6 +449,28 @@ class AdminAdd(BaseModel):
     steam: str = Field(min_length=1, max_length=200)
 
 
+class Standing(BaseModel):
+    """Where a team ended up among everyone's teams of its week."""
+
+    rank: int
+    # How many teams were scored, this one included.
+    drafts: int
+    # The share of the other teams it beat, from 0 to 100, with ties counting half.
+    # Null when it is the only one.
+    percentile: float | None
+
+
+class UserResult(BaseModel):
+    """One of a user's scored weeks."""
+
+    user_team_id: int
+    week_name: str
+    points: float
+    standing: Standing
+    # False while results can still come in.
+    final: bool
+
+
 class UserTeam(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -412,7 +485,14 @@ class UserTeam(BaseModel):
     hidden: bool = False
     # Null until the week is scored.
     score: float | None = None
-    # Per player, how ``score`` came about.
+    standing: Standing | None = None
+    # What the week's other teams got, lowest first, without saying whose it was.
+    other_scores: list[float] = Field(default_factory=list)
+    # False while results can still come in.
+    final: bool = False
+    # Per player, how ``score`` came about: a TestPlayerScore and its ``slot_id``.
+    # Weeks scored before items were broken down lack ``base_total`` and
+    # ``item_points``.
     breakdown: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -456,19 +536,41 @@ class MatchImport(BaseModel):
     refresh: bool = False
 
 
-class PlayerMatchStats(BaseModel):
-    id: int
-    player_id: int
-    player_name: str
+class MatchStats(BaseModel):
+    """What someone did in one match; see ``accounts.STAT_FIELDS``."""
+
     kills: int
     deaths: int
     assists: int
     player_damage: int
     healing: int
     net_worth: int
+    objective_damage: int
+    jungle_damage: int
+    denies: int
+    melee_kills: int
+    ability_kills: int
+    healing_prevented: int
+    barrier: int
+    damage_mitigated: int
+    gun_damage: int
+    spirit_damage: int
+    melee_damage: int
 
 
-class MatchParticipant(BaseModel):
+class PlayerMatchStats(MatchStats):
+    id: int
+    player_id: int
+    player_name: str
+
+
+class MatchReimport(BaseModel):
+    updated: int
+    # Valve ids of matches that could not be fetched, which are unchanged.
+    failed: list[int]
+
+
+class MatchParticipant(MatchStats):
     """One account in a match, with its hero so an admin can recognise it."""
 
     account_id: int
@@ -479,12 +581,6 @@ class MatchParticipant(BaseModel):
     player_name: str | None
     # Picked for this match only, rather than through a linked account.
     manual: bool
-    kills: int
-    deaths: int
-    assists: int
-    player_damage: int
-    healing: int
-    net_worth: int
 
 
 class ParticipantAssign(BaseModel):
@@ -590,6 +686,16 @@ class TournamentAddMatch(BaseModel):
     match_id: Int32
 
 
+class MissingWeek(BaseModel):
+    """A Night Shift that was not added yet, to fill in the form with."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    number: int
+    name: str
+    starts_at: datetime
+
+
 class TournamentSummary(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -602,6 +708,8 @@ class TournamentSummary(BaseModel):
     ends_at: datetime | None = None
     # The teams taking part.
     team_ids: list[int] = Field(default_factory=list)
+    # The Night Shift a week earlier, when it was not added.
+    missing_before: MissingWeek | None = None
 
 
 class Tournament(BaseModel):
@@ -630,6 +738,15 @@ class TestScoreRequest(BaseModel):
     players: list[TestPlayer] = Field(default_factory=list)
 
 
+class ItemPoints(BaseModel):
+    """What an item added to a player's points, or cost them."""
+
+    item_id: int
+    name: str
+    icon: str | None
+    points: float
+
+
 class TestPlayerScore(BaseModel):
     player_id: int
     player_name: str
@@ -637,12 +754,23 @@ class TestPlayerScore(BaseModel):
     stats: dict[str, int] = Field(default_factory=dict)
     points: dict[str, float] = Field(default_factory=dict)
     total: float
+    # The points without items.
+    base_total: float
+    item_points: list[ItemPoints] = Field(default_factory=list)
 
 
 class TestScoreResult(BaseModel):
     scheme_name: str
     total: float
     players: list[TestPlayerScore] = Field(default_factory=list)
+
+
+class DemoResult(TestScoreResult):
+    # Compared with this many simulated drafts; see ``Standing``.
+    percentile: float | None
+    sample_size: int
+    # What those drafts got, lowest first.
+    other_scores: list[float]
 
 
 class WeekSummary(BaseModel):

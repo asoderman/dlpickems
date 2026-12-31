@@ -1,0 +1,419 @@
+{
+  "format": "dl-fantasy-items",
+  "version": 1,
+  "name": "Default",
+  "items": [
+    {
+      "name": "Glass Cannon",
+      "description": "Boost damage scoring at the cost of points per death.",
+      "icon": "weapon/glass_cannon",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "damage",
+          "multiplier": 1.6,
+          "add_points": 0
+        },
+        {
+          "stat": "deaths",
+          "multiplier": 1,
+          "add_points": -1
+        }
+      ]
+    },
+    {
+      "name": "Close Quarters",
+      "description": "Slightly boost damage scoring.",
+      "icon": "weapon/close_quarters",
+      "price": 800,
+      "effects": [
+        {
+          "stat": "damage",
+          "multiplier": 1.1,
+          "add_points": 0
+        }
+      ]
+    },
+    {
+      "name": "Healing Booster",
+      "description": "Boost healing scoring.",
+      "icon": "vitality/healing_booster",
+      "price": 1600,
+      "effects": [
+        {
+          "stat": "healing",
+          "multiplier": 1.4,
+          "add_points": 0
+        }
+      ]
+    },
+    {
+      "name": "Trophy Collector",
+      "description": "Boost kill scoring.",
+      "icon": "vitality/trophy_collector",
+      "price": 1600,
+      "effects": [
+        {
+          "stat": "kills",
+          "multiplier": 1.25,
+          "add_points": 0
+        }
+      ]
+    },
+    {
+      "name": "Golden Goose Egg",
+      "description": "Score points for net worth, small damage penalty.",
+      "icon": "spirit/goose_egg",
+      "price": 800,
+      "effects": [
+        {
+          "stat": "net_worth",
+          "multiplier": 1,
+          "add_points": 0.15
+        },
+        {
+          "stat": "damage",
+          "multiplier": 0.9,
+          "add_points": 0
+        }
+      ]
+    },
+    {
+      "name": "Cursed Relic",
+      "description": "Reduce damage scoring and boost assists.",
+      "icon": "spirit/curse",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "assists",
+          "multiplier": 2,
+          "add_points": 0
+        },
+        {
+          "stat": "damage",
+          "multiplier": 0.9,
+          "add_points": 0
+        }
+      ]
+    },
+    {
+      "name": "Boundless Spirit",
+      "description": "Score plenty of points for spirit damage.",
+      "icon": "spirit/boundless_spirit",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "spirit_damage",
+          "multiplier": 1,
+          "add_points": 0.75
+        }
+      ]
+    },
+    {
+      "name": "Headhunter",
+      "description": "Score extra points for every kill.",
+      "icon": "weapon/headhunter",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "kills",
+          "multiplier": 1,
+          "add_points": 1.5
+        }
+      ]
+    },
+    {
+      "name": "Berserker",
+      "description": "Turn deaths into points, with a small damage boost.",
+      "icon": "weapon/berserker",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "damage",
+          "multiplier": 1.1,
+          "add_points": 0
+        },
+        {
+          "stat": "deaths",
+          "multiplier": 1,
+          "add_points": 1
+        }
+      ]
+    },
+    {
+      "name": "Cultist Sacrifice",
+      "description": "Score plenty of points for damage in the jungle.",
+      "icon": "weapon/cultist_sacrifice",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "jungle_damage",
+          "multiplier": 1,
+          "add_points": 0.35
+        }
+      ]
+    },
+    {
+      "name": "Vampiric Burst",
+      "description": "Boost damage and healing scoring.",
+      "icon": "vitality/vampiric_burst",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "damage",
+          "multiplier": 1.25,
+          "add_points": 0
+        },
+        {
+          "stat": "healing",
+          "multiplier": 1.5,
+          "add_points": 0
+        }
+      ]
+    },
+    {
+      "name": "Monster Rounds",
+      "description": "Score points for damage in the jungle.",
+      "icon": "weapon/monster_rounds",
+      "price": 800,
+      "effects": [
+        {
+          "stat": "jungle_damage",
+          "multiplier": 1,
+          "add_points": 0.12
+        }
+      ]
+    },
+    {
+      "name": "High-Velocity Rounds",
+      "description": "Score points for denying souls.",
+      "icon": "weapon/high_velocity_rounds",
+      "price": 800,
+      "effects": [
+        {
+          "stat": "denies",
+          "multiplier": 1,
+          "add_points": 0.75
+        }
+      ]
+    },
+    {
+      "name": "Melee Charge",
+      "description": "Score points for melee damage.",
+      "icon": "weapon/melee_charge",
+      "price": 1600,
+      "effects": [
+        {
+          "stat": "melee_damage",
+          "multiplier": 1,
+          "add_points": 1.9
+        }
+      ]
+    },
+    {
+      "name": "Healbane",
+      "description": "Score points for enemy healing prevented by anti-heal items.",
+      "icon": "vitality/healbane",
+      "price": 1600,
+      "effects": [
+        {
+          "stat": "healing_prevented",
+          "multiplier": 1,
+          "add_points": 10
+        }
+      ]
+    },
+    {
+      "name": "Reactive Barrier",
+      "description": "Score points for giving barriers.",
+      "icon": "vitality/reactive_barrier",
+      "price": 1600,
+      "effects": [
+        {
+          "stat": "barrier",
+          "multiplier": 1,
+          "add_points": 1.5
+        }
+      ]
+    },
+    {
+      "name": "Tankbuster",
+      "description": "Score extra points for every ability kill.",
+      "icon": "spirit/tankbuster",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "ability_kills",
+          "multiplier": 1,
+          "add_points": 3
+        }
+      ]
+    },
+    {
+      "name": "Plated Armor",
+      "description": "Score points for mitigating damage.",
+      "icon": "vitality/plated_armor",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "damage_mitigated",
+          "multiplier": 1,
+          "add_points": 0.9
+        }
+      ]
+    },
+    {
+      "name": "Healing Nova",
+      "description": "Strongly boost healing scoring.",
+      "icon": "vitality/healing_nova",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "healing",
+          "multiplier": 1.8,
+          "add_points": 0
+        }
+      ]
+    },
+    {
+      "name": "Crushing Fists",
+      "description": "Score big for every melee kill, and a little for melee damage.",
+      "icon": "weapon/crushing_fists",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "melee_kills",
+          "multiplier": 1,
+          "add_points": 15
+        },
+        {
+          "stat": "melee_damage",
+          "multiplier": 1,
+          "add_points": 1.5
+        }
+      ]
+    },
+    {
+      "name": "Rapid Rounds",
+      "description": "Score a few points for gun damage.",
+      "icon": "weapon/rapid_rounds",
+      "price": 800,
+      "effects": [
+        {
+          "stat": "gun_damage",
+          "multiplier": 1,
+          "add_points": 0.27
+        }
+      ]
+    },
+    {
+      "name": "Sharpshooter",
+      "description": "Score points for gun damage.",
+      "icon": "weapon/sharp_shooter",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "gun_damage",
+          "multiplier": 1,
+          "add_points": 0.75
+        }
+      ]
+    },
+    {
+      "name": "Ricochet",
+      "description": "Score plenty of points for gun damage.",
+      "icon": "weapon/ricochet",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "gun_damage",
+          "multiplier": 1,
+          "add_points": 1.25
+        }
+      ]
+    },
+    {
+      "name": "Mystic Burst",
+      "description": "Score a few points for spirit damage.",
+      "icon": "spirit/mystic_burst",
+      "price": 800,
+      "effects": [
+        {
+          "stat": "spirit_damage",
+          "multiplier": 1,
+          "add_points": 0.16
+        }
+      ]
+    },
+    {
+      "name": "Improved Spirit",
+      "description": "Score some points for spirit damage.",
+      "icon": "spirit/improved_spirit",
+      "price": 1600,
+      "effects": [
+        {
+          "stat": "spirit_damage",
+          "multiplier": 1,
+          "add_points": 0.22
+        }
+      ]
+    },
+    {
+      "name": "Surge of Power",
+      "description": "Score points for spirit damage.",
+      "icon": "spirit/surge_of_power",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "spirit_damage",
+          "multiplier": 1,
+          "add_points": 0.45
+        }
+      ]
+    },
+    {
+      "name": "Toxic Bullets",
+      "description": "Score points for gun damage, and for enemy healing prevented by anti-heal items.",
+      "icon": "weapon/toxic_bullets",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "healing_prevented",
+          "multiplier": 1,
+          "add_points": 10
+        },
+        {
+          "stat": "gun_damage",
+          "multiplier": 1,
+          "add_points": 0.4
+        }
+      ]
+    },
+    {
+      "name": "Divine Barrier",
+      "description": "Score plenty of points for giving barriers.",
+      "icon": "vitality/divine_barrier",
+      "price": 6400,
+      "effects": [
+        {
+          "stat": "barrier",
+          "multiplier": 1,
+          "add_points": 4.5
+        }
+      ]
+    },
+    {
+      "name": "Bullet Resilience",
+      "description": "Score some points for mitigating damage.",
+      "icon": "vitality/bullet_resilience",
+      "price": 3200,
+      "effects": [
+        {
+          "stat": "damage_mitigated",
+          "multiplier": 1,
+          "add_points": 0.55
+        }
+      ]
+    }
+  ]
+}

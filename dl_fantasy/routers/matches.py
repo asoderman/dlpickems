@@ -46,12 +46,7 @@ def _to_match_response(match: Match) -> schemas.Match:
             id=stats.id,
             player_id=stats.player_id,
             player_name=stats.player.name,
-            kills=stats.kills,
-            deaths=stats.deaths,
-            assists=stats.assists,
-            player_damage=stats.player_damage,
-            healing=stats.healing,
-            net_worth=stats.net_worth,
+            **{name: getattr(stats, name) for name in accounts.STAT_FIELDS},
         )
         for stats in sorted(match.player_match_stats, key=lambda s: s.player_id)
     ]
@@ -65,12 +60,7 @@ def _to_match_response(match: Match) -> schemas.Match:
             player_id=row.player_id,
             player_name=None if row.player is None else row.player.name,
             manual=row.manual,
-            kills=row.kills,
-            deaths=row.deaths,
-            assists=row.assists,
-            player_damage=row.player_damage,
-            healing=row.healing,
-            net_worth=row.net_worth,
+            **{name: getattr(row, name) for name in accounts.STAT_FIELDS},
         )
         for row in sorted(match.participants, key=lambda r: (r.side, r.id))
     ]
@@ -120,6 +110,21 @@ def import_match(payload: schemas.MatchImport, db: DbSession) -> schemas.Match:
 
     db.commit()
     return _to_match_response(_load_match(db, match.id))
+
+
+@router.post(
+    "/reimport", response_model=schemas.MatchReimport, dependencies=[AdminOnly]
+)
+def reimport_matches(db: DbSession) -> schemas.MatchReimport:
+    """Fetch every imported match again, for stats that weren't tracked back then."""
+    try:
+        result = candidates.reimport_all(db)
+    except deadlock_api.DeadlockApiError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
+        ) from None
+    db.commit()
+    return schemas.MatchReimport(updated=result.updated, failed=result.failed)
 
 
 @router.get("", response_model=list[schemas.MatchSummary])

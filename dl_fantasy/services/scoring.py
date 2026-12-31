@@ -11,7 +11,7 @@ each item's multiplier, then shifted by the item's additive per-unit points:
     point_value = scheme.points[stat] * product(multipliers) + sum(add_points)
     points      = units(stat, raw) * point_value
 
-Heavy stats (damage/healing/net worth) are divided by ``HEAVY_DIVISOR`` first,
+Heavy stats (``HEAVY_STATS``, such as damage) are divided by ``HEAVY_DIVISOR`` first,
 so a scheme value of "1" means "1 point per 1k".
 """
 
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from math import comb
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -74,13 +75,8 @@ def effective_point_value(
 
 # The PlayerMatchStats column that holds each stat's raw value (most match the
 # Stat value, but damage is stored as ``player_damage``).
-STAT_ATTRIBUTE: dict[Stat, str] = {
-    Stat.KILLS: "kills",
-    Stat.DEATHS: "deaths",
-    Stat.ASSISTS: "assists",
-    Stat.DAMAGE: "player_damage",
-    Stat.HEALING: "healing",
-    Stat.NET_WORTH: "net_worth",
+STAT_ATTRIBUTE: dict[Stat, str] = {stat: stat.value for stat in Stat} | {
+    Stat.DAMAGE: "player_damage"
 }
 
 
@@ -106,6 +102,46 @@ def per_stat_points(
     return points
 
 
+def _multiplier_shares(multipliers: list[float]) -> list[float]:
+    """What each multiplier adds to a value of 1 when all of them apply.
+
+    Multipliers build on each other, so what one adds depends on the order they are
+    applied in. Each gets its average over every order, which makes the shares add up
+    to what the multipliers do together.
+    """
+    count = len(multipliers)
+    shares: list[float] = []
+    for index, multiplier in enumerate(multipliers):
+        # Products of the others that can come before it, summed by how many there are.
+        sums = [1.0]
+        for other in multipliers[:index] + multipliers[index + 1 :]:
+            sums = [
+                left + right * other
+                for left, right in zip([*sums, 0.0], [0.0, *sums], strict=True)
+            ]
+        average = sum(
+            products / (count * comb(count - 1, size))
+            for size, products in enumerate(sums)
+        )
+        shares.append((multiplier - 1) * average)
+    return shares
+
+
+def item_contributions(
+    raw: dict[str, int], scheme: ScoringScheme, items: list[Item]
+) -> list[float]:
+    """The points each item added, or cost. With the base points they make the total."""
+    points = [0.0] * len(items)
+    for stat in Stat:
+        units = units_for(stat, raw.get(stat.value, 0))
+        base = units * scheme.point_value(stat)
+        by_item = [resolve_modifiers([item]).get(stat, (1.0, 0.0)) for item in items]
+        shares = _multiplier_shares([multiplier for multiplier, _ in by_item])
+        for index, (share, (_, add)) in enumerate(zip(shares, by_item, strict=True)):
+            points[index] += base * share + units * add
+    return points
+
+
 @dataclass
 class PlayerScore:
     """A computed per-player score for display/test (not a DB row)."""
@@ -116,6 +152,9 @@ class PlayerScore:
     stats: dict[str, int] = field(default_factory=dict)
     points: dict[str, float] = field(default_factory=dict)
     total: float = 0.0
+    # What ``total`` would be without items, and what each item added to it.
+    base_total: float = 0.0
+    item_points: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -125,6 +164,8 @@ class PlayerScore:
             "stats": self.stats,
             "points": self.points,
             "total": self.total,
+            "base_total": self.base_total,
+            "item_points": self.item_points,
         }
 
 
@@ -196,8 +237,10 @@ def is_outdated(db: Session, week: Week, plan: WeekPlan) -> bool:
         for score in scores
     ):
         return True
+    # Stats that weren't tracked yet when the week was scored don't count.
     return any(
-        aggregate_stats(current.get(entry["player_id"], [])) != entry["stats"]
+        entry["stats"].items()
+        - aggregate_stats(current.get(entry["player_id"], [])).items()
         for score in scores
         for entry in score.breakdown.get("players", [])
     )
@@ -215,6 +258,15 @@ def _score_with_items(
     rows = stats_by_player.get(player_id, [])
     score = _score_player(player_id, names.get(player_id, "?"), rows, scheme, modifiers)
     score.items = [item.name for item in items]
+    score.base_total = round(sum(per_stat_points(score.stats, scheme, {}).values()), 2)
+    score.item_points = [
+        {"item_id": item.id, "name": item.name, "icon": item.icon, "points": points}
+        for item, points in zip(
+            items,
+            (round(p, 2) for p in item_contributions(score.stats, scheme, items)),
+            strict=True,
+        )
+    ]
     return score
 
 
@@ -254,6 +306,27 @@ def score_lineup(
         total=round(sum(score.total for score in scores), 2),
         players=[schemas.TestPlayerScore(**score.to_dict()) for score in scores],
     )
+
+
+def lineup_totals(
+    db: Session,
+    scheme: ScoringScheme,
+    lineups: list[list[tuple[int, list[Item]]]],
+    match_ids: list[int],
+) -> list[float]:
+    """Only the totals :func:`score_lineup` would give, for many lineups at once."""
+    stats_by_player, _ = load_stats_for_matches(db, match_ids)
+    raw = {player: aggregate_stats(rows) for player, rows in stats_by_player.items()}
+
+    def total(player_id: int, items: list[Item]) -> float:
+        if player_id not in raw:
+            return 0.0
+        modifiers = resolve_modifiers(items)
+        return round(
+            sum(per_stat_points(raw[player_id], scheme, modifiers).values()), 2
+        )
+
+    return [round(sum(total(*pick) for pick in lineup), 2) for lineup in lineups]
 
 
 def score_week(

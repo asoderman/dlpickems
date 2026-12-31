@@ -13,15 +13,27 @@ type StatsTableProps<T> = {
   columns: StatsColumn<T>[]
   rows: T[]
   rowKey: (row: T) => number
+  /** Keep the first two columns, an icon and a name, in view while scrolling. */
+  fixed?: boolean
 }
 
 /**
  * A read-only table that scrolls sideways when it doesn't fit. A link with the
  * class `stats-table__row-link` makes its whole row clickable.
  */
-export function StatsTable<T>({ caption, columns, rows, rowKey }: StatsTableProps<T>) {
+export function StatsTable<T>({
+  caption,
+  columns,
+  rows,
+  rowKey,
+  fixed = false,
+}: StatsTableProps<T>) {
   return (
-    <div className="stats-table">
+    <div
+      className={fixed ? 'stats-table stats-table--fixed' : 'stats-table'}
+      // So that the arrow keys can scroll it.
+      {...(fixed && { tabIndex: 0, role: 'region', 'aria-label': caption })}
+    >
       <table>
         <caption className="visually-hidden">{caption}</caption>
         <thead>

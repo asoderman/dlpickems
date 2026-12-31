@@ -1,0 +1,95 @@
+/* The players of a user's team. Uses the panel colours of `.site-page`. */
+
+.drafted-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drafted-list__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.site-page .drafted-list__player {
+  flex: 0 0 15rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-decoration: none;
+}
+
+.drafted-list__items {
+  flex: 1 1 15rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drafted-list__items li {
+  flex: 1 1 13rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.drafted-list__points {
+  margin: 0 0 0 auto;
+}
+
+.drafted-list__points strong {
+  font-family: var(--dl-font-oracle);
+  font-size: 1.5rem;
+}
+
+.stat-tiles + .drafted-list {
+  margin-top: 1rem;
+}
+
+/* On a line of its own, under the player. */
+.drafted-list__stats {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding-top: 0.6rem;
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--line);
+}
+
+.drafted-list__stats dt {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.drafted-list__stats dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.drafted-list__stats small {
+  margin-left: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.item-change[data-sign='1'] {
+  color: #c8ee8c;
+}
+
+.item-change[data-sign='-1'] {
+  color: #ffb3a8;
+}

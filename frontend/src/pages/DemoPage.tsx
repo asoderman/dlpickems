@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { send } from '../api'
 import { DraftBoard, DraftHeader, type DraftActions } from '../components/DraftBoard'
+import { DraftResult } from '../components/DraftResult'
 import { RulesButton } from '../components/Rules'
 import { SignInPrompt } from '../components/SignIn'
 import { SitePage } from '../components/SitePage'
-import { StatsTable } from '../components/StatsTable'
 import { MAX_TEAM_SIZE } from '../constants'
 import { formatNumber } from '../format'
 import { useFetch } from '../hooks/useFetch'
 import { useSession } from '../hooks/useSession'
 import { useTeamsById } from '../hooks/useTeamsById'
 import type {
+  DemoScore,
   DemoWeek,
   Draft,
   DraftedPlayer,
@@ -18,7 +19,6 @@ import type {
   DraftPlayer,
   ScoringScheme,
   TeamWithRegion,
-  TestScoreResult,
 } from '../types'
 
 /** A draft for a week that was already played. It only lives in this page. */
@@ -159,6 +159,9 @@ function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
           week_name: null,
           hidden: false,
           score: null,
+          standing: null,
+          other_scores: [],
+          final: false,
           breakdown: [],
         },
         souls,
@@ -196,6 +199,7 @@ function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
       <DemoResult
         players={players}
         week={week}
+        teams={teams}
         onRestart={() => onRestart(week)}
       />
     )
@@ -255,18 +259,19 @@ function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
 type DemoResultProps = {
   players: DraftedPlayer[]
   week: DemoWeek
+  teams: Map<number, TeamWithRegion>
   onRestart: () => void
 }
 
 /** What the team scored in the week it was drafted for. */
-function DemoResult({ players, week, onRestart }: DemoResultProps) {
+function DemoResult({ players, week, teams, onRestart }: DemoResultProps) {
   const { user } = useSession()
-  const [result, setResult] = useState<TestScoreResult | null>(null)
+  const [result, setResult] = useState<DemoScore | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
-    send<TestScoreResult>('POST', '/demo/score', {
+    send<DemoScore>('POST', '/demo/score', {
       week: week.starts_on,
       players: players.map((player) => ({
         player_id: player.id,
@@ -292,22 +297,21 @@ function DemoResult({ players, week, onRestart }: DemoResultProps) {
     <SitePage>
       <DraftHeader />
       <h2>
-        Your demo team scored {formatNumber(result.total, 2)} points in the{' '}
-        {week.name.replace('Week', 'week')}
+        Your demo team in the {week.name.replace('Week', 'week')}
       </h2>
-      <StatsTable
-        caption="Points per player"
-        columns={[
-          { header: 'Player', render: (row) => <strong>{row.player_name}</strong> },
-          { header: 'Items', render: (row) => row.items.join(', ') || '—' },
-          {
-            header: 'Points',
-            numeric: true,
-            render: (row) => formatNumber(row.total, 2),
-          },
-        ]}
-        rows={result.players}
-        rowKey={(row) => row.player_id}
+      <DraftResult
+        total={result.total}
+        own
+        players={players}
+        teamName={(player) =>
+          player.team_id === null ? undefined : teams.get(player.team_id)?.name
+        }
+        scoreOf={(player) => result.players.find((row) => row.player_id === player.id)}
+        scores={result.players}
+        final
+        percentile={result.percentile}
+        otherScores={result.other_scores}
+        comparedWith={`${formatNumber(result.sample_size)} simulated drafts`}
       />
       <p>
         <button type="button" className="site-button" onClick={onRestart}>

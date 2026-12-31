@@ -10,21 +10,64 @@ import { AdminToast } from './AdminToast'
 import { DataTable, type DataTableColumn } from './DataTable'
 import { DeleteButton } from './DeleteButton'
 import { InlineEdit } from './InlineEdit'
+import { ItemSetBar } from './ItemSetBar'
 import { ItemForm, type ItemDraft } from './ItemForm'
 import { averagePoints, itemValue, signedPoints } from './itemValue'
 import { STAT_OPTIONS } from './stats'
-import { useAdminAction } from './useAdminAction'
-import type { Balance, ItemCreate } from './types'
+import { useAdminAction, type RunAction } from './useAdminAction'
+import type { Balance, ItemCreate, ItemSet } from './types'
+
+/** Admin tab for item sets: choose, import and switch between them, and edit one. */
+export function ManageItemsTab() {
+  const sets = useListFetch<ItemSet[]>('/item-sets')
+  const { status, run, dismiss } = useAdminAction()
+  // Null until another set than the active one is chosen.
+  const [chosenId, setChosenId] = useState<number | null>(null)
+  const shown =
+    sets.data?.find((set) => set.id === chosenId) ??
+    sets.data?.find((set) => set.is_active) ??
+    sets.data?.[0]
+
+  return (
+    <section>
+      <h2>Items</h2>
+      <p className="admin-hint">
+        The draft and the demo offer items from the active set. After switching, players
+        who were already drafted or on offer keep the items they have.
+      </p>
+      {sets.error !== null && <p className="error">{sets.error}</p>}
+      {sets.data !== null && shown !== undefined && (
+        <>
+          <ItemSetBar
+            sets={sets.data}
+            shown={shown}
+            run={run}
+            onShow={setChosenId}
+            onChanged={sets.reload}
+          />
+          <ItemsOfSet key={shown.id} set={shown} run={run} onChanged={sets.reload} />
+        </>
+      )}
+      <AdminToast status={status} onDismiss={dismiss} />
+    </section>
+  )
+}
+
+type ItemsOfSetProps = {
+  set: ItemSet
+  run: RunAction
+  /** After items were added or deleted. */
+  onChanged: () => Promise<unknown>
+}
 
 /**
- * Admin tab for items: edit names and descriptions in place, and open a row
- * for its icon, price and effects.
+ * The items of one set: edit names and descriptions in place, and open a row for its
+ * icon, price and effects.
  */
-export function ManageItemsTab() {
-  const items = useListFetch<Item[]>('/items')
+function ItemsOfSet({ set, run, onChanged }: ItemsOfSetProps) {
+  const items = useListFetch<Item[]>(`/item-sets/${set.id}/items`)
   // Averages to judge items by. The list works without them.
   const balance = useListFetch<Balance>('/scores/balance')
-  const { status, run, dismiss } = useAdminAction()
   const valueOf = (item: Pick<Item, 'effects' | 'price'> & { id?: number }) =>
     balance.data === null || balance.data.games === 0 || items.data === null
       ? null
@@ -52,11 +95,12 @@ export function ManageItemsTab() {
         name,
         description: createDescription.trim(),
         ...draft,
+        item_set_id: set.id,
       })
       setCreateName('')
       setCreateDescription('')
       setCreated((count) => count + 1)
-      await items.reload()
+      await Promise.all([items.reload(), onChanged()])
     }, `Created ${name}`)
   }
 
@@ -131,7 +175,7 @@ export function ManageItemsTab() {
             run(async () => {
               await send('DELETE', `/items/${item.id}`)
               setOpenId(null)
-              await items.reload()
+              await Promise.all([items.reload(), onChanged()])
             }, `Deleted ${item.name}`)
           }
         >
@@ -143,8 +187,7 @@ export function ManageItemsTab() {
   ]
 
   return (
-    <section>
-      <h2>Items</h2>
+    <>
       <p className="admin-hint">
         Click a name or description to edit it, or open a row for its icon, price and effects.
       </p>
@@ -221,7 +264,6 @@ export function ManageItemsTab() {
           />
         )}
       />
-      <AdminToast status={status} onDismiss={dismiss} />
-    </section>
+    </>
   )
 }

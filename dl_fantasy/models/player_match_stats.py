@@ -12,7 +12,33 @@ if TYPE_CHECKING:
     from dl_fantasy.models.player import Player
 
 
-class PlayerMatchStats(Base):
+class MatchStatColumns:
+    """What a player did in one match, as deadlock-api.com reports it.
+
+    ``deadlock_api.FINAL_STATS`` and ``DAMAGE_SOURCES`` have the API's names.
+    """
+
+    kills: Mapped[int] = mapped_column(default=0)
+    deaths: Mapped[int] = mapped_column(default=0)
+    assists: Mapped[int] = mapped_column(default=0)
+    player_damage: Mapped[int] = mapped_column(default=0)
+    healing: Mapped[int] = mapped_column(default=0)
+    net_worth: Mapped[int] = mapped_column(default=0)
+    objective_damage: Mapped[int] = mapped_column(default=0, server_default="0")
+    jungle_damage: Mapped[int] = mapped_column(default=0, server_default="0")
+    denies: Mapped[int] = mapped_column(default=0, server_default="0")
+    melee_kills: Mapped[int] = mapped_column(default=0, server_default="0")
+    ability_kills: Mapped[int] = mapped_column(default=0, server_default="0")
+    healing_prevented: Mapped[int] = mapped_column(default=0, server_default="0")
+    barrier: Mapped[int] = mapped_column(default=0, server_default="0")
+    damage_mitigated: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Parts of player_damage. A little of it is neither.
+    gun_damage: Mapped[int] = mapped_column(default=0, server_default="0")
+    spirit_damage: Mapped[int] = mapped_column(default=0, server_default="0")
+    melee_damage: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class PlayerMatchStats(MatchStatColumns, Base):
     __tablename__: str = "player_match_stats"
     __table_args__: tuple[UniqueConstraint, ...] = (
         UniqueConstraint("player_id", "match_id"),
@@ -22,16 +48,6 @@ class PlayerMatchStats(Base):
     # Stats records are deleted along with their player or match.
     player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"))
-
-    # Per-player match stats, populated from deadlock-api.com until we switch to
-    # parsing demos. `healing` maps to the API's `player_healing` final stat and
-    # `net_worth` to its `net_worth` final stat.
-    kills: Mapped[int] = mapped_column(default=0)
-    deaths: Mapped[int] = mapped_column(default=0)
-    assists: Mapped[int] = mapped_column(default=0)
-    player_damage: Mapped[int] = mapped_column(default=0)
-    healing: Mapped[int] = mapped_column(default=0)
-    net_worth: Mapped[int] = mapped_column(default=0)
 
     player: Mapped[Player] = relationship(
         back_populates="player_match_stats", passive_deletes=True

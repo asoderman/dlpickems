@@ -15,7 +15,7 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -223,6 +223,41 @@ def test_skip_week_moves_later_events_too(db: Session):
     assert na.next_date == next_date + timedelta(days=7)
     with pytest.raises(schedule.ScheduleError):
         schedule.skip_week(db, events[0], datetime(2027, 3, 12, tzinfo=UTC))
+
+
+def test_tournaments_offer_the_missing_week_before(
+    admin_client: TestClient, db: Session
+):
+    berlin = schedule.get_schedule(db, Region.EU)
+    berlin.timezone, berlin.start_time = "Europe/Berlin", "21:00"
+    # Renamed, so only its number tells that it was added.
+    kept = schedule.create_event(db, Region.EU, 68, date(2027, 3, 24))
+    kept.tournament.name = "Holiday Shift"
+    _ = schedule.create_event(db, Region.EU, 69, date(2027, 3, 31))
+    _ = schedule.create_event(db, Region.APAC, 1, date(2027, 3, 31))
+    db.commit()
+    cup = {"name": "Cup #3", "region": "EU", "starts_at": "2027-04-10T19:00:00Z"}
+    assert admin_client.post("/api/tournaments", json=cup).status_code == 201
+
+    def missing() -> dict[str, Any]:
+        rows = admin_client.get("/api/tournaments").json()
+        return {
+            row["name"]: row["missing_before"] for row in rows if row["missing_before"]
+        }
+
+    # Nothing before #69, the first APAC one, or a cup outside the series.
+    before = missing()
+    assert list(before) == ["Holiday Shift"]
+    assert before["Holiday Shift"]["number"] == 67
+
+    db.delete(kept.tournament)
+    db.commit()
+    before = missing()["Deadlock Night Shift #69 - Europe"]
+    assert before["name"] == "Deadlock Night Shift #68 - Europe"
+    # Still 9pm in Berlin, where the clocks changed in between.
+    assert datetime.fromisoformat(before["starts_at"]) == datetime(
+        2027, 3, 24, 20, tzinfo=UTC
+    )
 
 
 def test_renumbering_an_event_shifts_later_ones(db: Session):
@@ -1555,4 +1590,174 @@ def test_steam_id64_is_not_an_account_id(admin_client: TestClient, db: Session):
     assert (
         admin_client.post("/api/players", json={"name": "Z", **too_big}).status_code
         == 422
+    )
+
+
+# --- Importing matches again ---
+
+
+def _with_new_stats(match_id: int = 147787526, **stats: int) -> dict[str, Any]:
+    data = deepcopy(next(m for m in LOBBIES if m["match_id"] == match_id))
+    for player in data["players"]:
+        player["final_stats"].update(
+            {"gun_damage": 0, "spirit_damage": 0, "melee_damage": 0} | stats
+        )
+    return data
+
+
+def _forget_new_stats(db: Session, match: Match) -> None:
+    """As a match that was imported before they were tracked."""
+    for row in [*match.participants, *match.player_match_stats]:
+        for name in ("denies", "barrier"):
+            setattr(row, name, 0)
+    db.commit()
+
+
+def test_reimport_fills_in_new_stats_and_keeps_the_rest(
+    admin_client: TestClient,
+    db: Session,
+    night: TournamentEvent,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    (match,) = candidates.approve(db, night, [147787526])
+    db.execute(delete(MatchCandidate).where(MatchCandidate.valve_match_id != 147787526))
+    standin = Player(name="Standin")
+    db.add(standin)
+    db.flush()
+    accounts.assign_participant(db, match, C9_LOMEIN, standin)
+    _forget_new_stats(db, match)
+    teams = (match.team1_id, match.team2_id, match.tournament_id)
+    # Moves since then must not change who played for whom.
+    _player(db, "Zeno").team_id = _team(db, "YFP").id
+    db.commit()
+    data = _with_new_stats(denies=4, player_barriering=900, gun_damage=700)
+    monkeypatch.setattr(deadlock_api, "fetch_matches", lambda _: {147787526: data})
+
+    response = admin_client.post("/api/matches/reimport")
+
+    assert response.json() == {"updated": 1, "failed": []}
+    db.expire_all()
+    assert (match.team1_id, match.team2_id, match.tournament_id) == teams
+    row = next(p for p in match.participants if p.account_id == C9_LOMEIN)
+    assert (row.player_id, row.manual) == (standin.id, True)
+    stats = db.scalars(
+        select(PlayerMatchStats).where(PlayerMatchStats.player_id == standin.id)
+    ).one()
+    assert (stats.denies, stats.barrier, stats.gun_damage) == (4, 900, 700)
+    # Kept for when it is deleted and approved again.
+    assert match.candidate is not None
+    kept = deadlock_api.extract_player_stats(match.candidate.data)
+    assert kept[C9_LOMEIN]["barrier"] == 900
+
+
+def test_reimport_leaves_matches_it_cannot_fetch(
+    admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+):
+    missing, empty = _import(db), _import(db, 147812257)
+    before = [p.player_damage for m in (missing, empty) for p in m.participants]
+    without_stats = _with_new_stats(147812257)
+    for player in without_stats["players"]:
+        del player["final_stats"]
+    monkeypatch.setattr(
+        deadlock_api, "fetch_matches", lambda _: {147812257: without_stats}
+    )
+
+    def not_found(_: int) -> dict[str, Any]:
+        raise deadlock_api.DeadlockApiError("not found")
+
+    monkeypatch.setattr(deadlock_api, "fetch_match_metadata", not_found)
+
+    response = admin_client.post("/api/matches/reimport")
+
+    assert response.json() == {"updated": 0, "failed": [147787526, 147812257]}
+    db.expire_all()
+    after = [p.player_damage for m in (missing, empty) for p in m.participants]
+    assert before == after and any(after)
+
+
+def test_reimport_reports_when_the_api_is_down(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    def down(_: object) -> dict[int, Any]:
+        raise deadlock_api.DeadlockApiError("down")
+
+    monkeypatch.setattr(deadlock_api, "fetch_matches", down)
+    assert admin_client.post("/api/matches/reimport").status_code == 502
+
+
+def test_both_endpoints_give_the_same_damage_types(monkeypatch: pytest.MonkeyPatch):
+    """Their damage matrices look different, and the bulk one has damage taken too."""
+    path = Path(__file__).parent / "data" / "damage_matrix.json"
+    page = [json.loads(path.read_text())]
+    total = {
+        p["account_id"]: p["final_stats"]["player_damage"] for p in page[0]["players"]
+    }
+    monkeypatch.setattr(deadlock_api, "_get", lambda *_: page)
+
+    bulk = deadlock_api.fetch_matches([147787526])[147787526]
+
+    assert all("damage_matrix" not in player for player in bulk["players"])
+    single = deadlock_api.load_match_cache(147787526)
+    assert single is not None
+    expected = deadlock_api.extract_player_stats(single)
+    names = ("gun_damage", "spirit_damage", "melee_damage")
+    for account_id, stats in deadlock_api.extract_player_stats(bulk).items():
+        parts = [stats[name] for name in names]
+        assert parts == [expected[account_id][name] for name in names]
+        assert 0 < sum(parts) <= total[account_id]
+
+
+DAMAGE = ("gun_damage", "spirit_damage", "melee_damage")
+
+
+def test_an_unreadable_damage_matrix_does_not_stop_the_search(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    path = Path(__file__).parent / "data" / "damage_matrix.json"
+    good = json.loads(path.read_text())
+    bad = deepcopy(good) | {"match_id": 1}
+    bad["players"][0]["damage_matrix"] = [{"stat_type": "damage", "source": "Bullet"}]
+    bad["players"][1]["damage_matrix"] = ["?"]
+    monkeypatch.setattr(deadlock_api, "_get", lambda *_: [bad, good])
+
+    found = deadlock_api.fetch_private_lobbies([1], NOW - timedelta(days=1), NOW)
+
+    assert [deadlock_api.has_final_stats(match) for match in found] == [False, True]
+
+
+def test_old_data_does_not_replace_damage_types_with_zeros(db: Session):
+    match = _import(db)
+    for row in match.participants:
+        row.gun_damage = 700
+    db.commit()
+    old = next(m for m in LOBBIES if m["match_id"] == 147787526)
+    assert not deadlock_api.has_final_stats(old)
+
+    candidates.import_by_id(db, 147787526, old)
+
+    assert {row.gun_damage for row in match.participants} == {700}
+
+
+def test_reimport_also_completes_saved_lobbies(
+    admin_client: TestClient,
+    db: Session,
+    night: TournamentEvent,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """And asks the other endpoint when the first has no damage types."""
+    db.execute(delete(MatchCandidate).where(MatchCandidate.valve_match_id != 147787526))
+    db.commit()
+    without = next(m for m in LOBBIES if m["match_id"] == 147787526)
+    monkeypatch.setattr(deadlock_api, "fetch_matches", lambda _: {147787526: without})
+    path = Path(__file__).parents[2] / "seed_data" / "matches" / "147787526.json"
+    single = json.loads(path.read_text())
+    monkeypatch.setattr(deadlock_api, "fetch_match_metadata", lambda _: single)
+
+    response = admin_client.post("/api/matches/reimport")
+
+    assert response.json() == {"updated": 0, "failed": []}
+    db.expire_all()
+    (match,) = candidates.approve(db, night, [147787526])
+    assert all(
+        sum(getattr(row, name) for name in DAMAGE) > 0 for row in match.participants
     )

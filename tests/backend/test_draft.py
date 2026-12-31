@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy.models import (
     Item,
     ItemEffect,
+    ItemSet,
     Match,
     MatchCandidate,
     OfferEntry,
@@ -38,6 +39,7 @@ from dl_fantasy.models import (
     UserTeamPlayer,
     Week,
 )
+from dl_fantasy.models.scoring import ITEM_PRICES
 from dl_fantasy.routers.items import delete_item
 from dl_fantasy.routers.tournaments import delete_tournament
 from dl_fantasy.services import weeks
@@ -147,10 +149,14 @@ class Night:
             _add_match(db, last, teams[0], teams[2], winner=teams[2])
             _add_match(db, last, teams[0], teams[2], winner=teams[2], stats=False)
             self.events[region] = _add_event(db, region, 2, starts_at, teams[:known])
+        item_set = ItemSet(name="Default", is_active=True)
+        db.add(item_set)
+        db.flush()
         db.add_all(
             [
-                Item(name="Cheap", price=800),
+                Item(item_set_id=item_set.id, name="Cheap", price=800),
                 Item(
+                    item_set_id=item_set.id,
                     name="Double",
                     price=1600,
                     effects=[ItemEffect(stat=Stat.KILLS, multiplier=2.0)],
@@ -247,6 +253,49 @@ def test_prices_are_last_weeks_games_plus_items(db: Session, night: Night):
             assert entry["price"] == pool.prices[entry["player_id"]] + sum(
                 item_prices[i] for i in entry["item_ids"]
             )
+
+
+def test_better_items_are_rarer_on_players_with_more_games():
+    items = [
+        Item(id=10 * price + n, price=price)
+        for price in ITEM_PRICES
+        # How many items share a price must not matter.
+        for n in range(8 if price == 800 else 2)
+    ]
+    # Priced for 0 or 1, 2, 3, 4 and 6 games.
+    pool = offers.Pool(
+        prices={1: 800, 2: 1600, 3: 2400, 4: 3200, 6: 4800}, qualifiers={}, items=items
+    )
+    rng = random.Random(1)
+    seen: dict[int, list[int]] = {player_id: [] for player_id in pool.prices}
+    for _ in range(4000):
+        for entry in offers.make_offer(pool, set(), rng=rng):
+            assert entry["player_id"] is not None
+            assert len(set(entry["item_ids"])) == len(entry["item_ids"]) <= 2
+            seen[entry["player_id"]] += entry["item_prices"]
+
+    best = {id_: prices.count(6400) / len(prices) for id_, prices in seen.items()}
+    assert best[1] > best[2] > best[3] > best[4]
+    assert best[1] == pytest.approx(0.4, abs=0.05)
+    assert best[6] == pytest.approx(best[4], abs=0.03)
+
+
+def test_players_get_items_that_still_fit():
+    """Instead of drawing an expensive one and leaving it out."""
+    items = [Item(id=price, price=price) for price in ITEM_PRICES]
+    pool = offers.Pool(prices={1: 800}, qualifiers={}, items=items)
+    rng = random.Random(1)
+    made = [offers.make_offer(pool, set(), 2400, rng)[0] for _ in range(2000)]
+    assert max(entry["price"] for entry in made) == 2400
+    # Only those who were to have no items at all: one in three.
+    empty = sum(not entry["item_ids"] for entry in made) / len(made)
+    assert empty == pytest.approx(1 / 3, abs=0.04)
+
+
+def test_every_item_price_has_odds():
+    for odds in offers.ITEM_ODDS.values():
+        assert set(odds) == set(ITEM_PRICES)
+        assert sum(odds.values()) == 100
 
 
 def test_offers_explain_their_prices(
@@ -367,7 +416,7 @@ def test_too_expensive_players_are_refused(user_client, db: Session, night: Nigh
 
 
 def test_reroll_costs_800(user_client, night: Night):
-    random.seed(1)
+    offers._RANDOM.seed(1)
     draft = _draft(user_client)
 
     after = _post(user_client, "reroll", offer_id=draft["offer_id"])
@@ -613,6 +662,14 @@ def test_admin_changes_a_scored_team(
     assert admin_client.get("/api/weeks").json()[0]["outdated"]
     assert not admin_client.post(score).json()["outdated"]
     assert _admin_draft(admin_client)["score"] == 30
+
+    # As if it was scored before denies were tracked.
+    saved = db.scalars(select(UserScore)).one()
+    (entry,) = saved.breakdown["players"]
+    stats = {k: v for k, v in entry["stats"].items() if k != "denies"}
+    saved.breakdown = {"players": [{**entry, "stats": stats}]}
+    db.commit()
+    assert not admin_client.get("/api/weeks").json()[0]["outdated"]
     # An empty team has no score to correct.
     admin_client.delete(second)
     assert _admin_draft(admin_client)["score"] is None
@@ -1170,6 +1227,70 @@ def test_week_is_scored_over_every_region(
     ]
 
 
+def test_results_of_a_scored_week(
+    make_user: MakeUser, admin_client, client, db: Session, clock: Clock, night: Night
+):
+    eu = night.teams[Region.EU][0].players
+    users = [make_user(UserRole.STANDARD) for _ in range(2)]
+    for user, entry in zip(
+        users,
+        [{"player_id": eu[0].id, "item_ids": [2]}, {"player_id": eu[1].id}],
+        strict=True,
+    ):
+        _draft(user)
+        _set_offer(db, entry)
+        _pick(user, _draft(user))
+    week = admin_client.get("/api/weeks").json()[0]
+    url = f"/api/weeks/{week['starts_on']}/score"
+    clock.at = AFTER
+    _play(db, night, Region.EU)
+    assert users[0].get("/api/user-teams/mine").json() == []
+    admin_client.post(url)
+
+    # Only their own.
+    (best,), (worst,) = (user.get("/api/user-teams/mine").json() for user in users)
+    assert (best["points"], worst["points"], best["final"]) == (60, 30, False)
+    assert best["standing"] == {"rank": 1, "drafts": 2, "percentile": 100}
+    assert worst["standing"] == {"rank": 2, "drafts": 2, "percentile": 0}
+
+    # Anyone can see how it came about.
+    shown = client.get(f"/api/user-teams/{best['user_team_id']}").json()
+    assert (shown["standing"], shown["final"]) == (best["standing"], False)
+    assert shown["other_scores"] == [30]
+    (player,) = shown["breakdown"]
+    assert (player["base_total"], player["total"]) == (30, 60)
+    assert player["item_points"] == [
+        {"item_id": 2, "name": "Double", "icon": None, "points": 30}
+    ]
+
+    admin_client.post(f"{url}?close=true")
+    assert users[0].get("/api/user-teams/mine").json()[0]["final"]
+
+    # Scored before items were broken down.
+    score = db.scalars(select(UserScore)).first()
+    assert score is not None
+    keep = {"slot_id", "player_id", "player_name", "items", "stats", "points", "total"}
+    score.breakdown = {
+        "players": [
+            {key: value for key, value in entry.items() if key in keep}
+            for entry in score.breakdown["players"]
+        ]
+    }
+    db.commit()
+    old = client.get(f"/api/user-teams/{score.user_team_id}").json()
+    assert "item_points" not in old["breakdown"][0]
+    assert not admin_client.get("/api/weeks").json()[0]["outdated"]
+
+
+def test_hidden_teams_have_no_result(
+    user_client, client, db: Session, clock: Clock, night: Night
+):
+    team = _pick(user_client, _draft(user_client))["team"]
+    shown = client.get(f"/api/user-teams/{team['id']}").json()
+    assert (shown["hidden"], shown["score"], shown["standing"]) == (True, None, None)
+    assert shown["other_scores"] == []
+
+
 def test_scoring_again_replaces_and_never_touches_other_weeks(
     user_client, admin_client, db: Session, clock: Clock, night: Night
 ):
@@ -1417,6 +1538,9 @@ def test_demo_drafts_and_scores_without_saving(
     assert len(result["players"]) == 6
     # Everyone played at least once last week.
     assert result["total"] == sum(p["total"] for p in result["players"]) >= 180
+    assert result["sample_size"] == len(result["other_scores"]) == 500
+    assert result["other_scores"] == sorted(result["other_scores"])
+    assert 0 <= result["percentile"] <= 100
     for model in (Week, UserTeam, UserScore):
         assert db.scalar(select(func.count()).select_from(model)) == 0
 
@@ -1453,6 +1577,22 @@ def test_demo_names_players_who_did_not_play(
     lineup = {"players": [{"player_id": bench.id}]}
     (scored,) = client.post("/api/demo/score", json=lineup).json()["players"]
     assert (scored["player_name"], scored["total"]) == ("Bench", 0)
+
+
+def test_demo_compares_with_the_same_drafts_every_time(
+    client: TestClient, night: Night
+):
+    best = night.teams[Region.EU][0].players
+    bench = night.teams[Region.EU][1].players[:1]
+
+    def percentile(players: list[Player], items: list[int]) -> float:
+        lineup = [{"player_id": p.id, "item_ids": items} for p in players]
+        response = client.post("/api/demo/score", json={"players": lineup})
+        return response.json()["percentile"]
+
+    # Everyone who played twice, with doubled kills.
+    assert percentile(best, [2]) == percentile(best, [2]) > 95
+    assert percentile(bench, []) < 5
 
 
 def test_demo_without_results(client: TestClient):
@@ -1496,6 +1636,35 @@ def test_deleted_item_lowers_the_price(
     for shown in _draft(user_client)["offer"]:
         assert shown["price"] == 2400
         assert [p["price"] for p in shown["price_parts"]] == [1600, 800]
+
+
+def test_only_the_active_set_is_offered(
+    user_client, admin_client, db: Session, night: Night
+):
+    _draft(user_client)
+    player = night.teams[Region.EU][0].players[0]
+    _set_offer(db, {"player_id": player.id, "item_ids": [1, 2]})
+    entry = {"name": "New", "price": 800, "effects": []}
+    created = admin_client.post(
+        "/api/item-sets", json={"name": "Second", "items": [entry]}
+    ).json()
+    pool = offers.build_pool(db, weeks.plans(db)[-1])
+    assert [item.name for item in pool.items] == ["Cheap", "Double"]
+
+    admin_client.post(f"/api/item-sets/{created['id']}/activate")
+
+    db.expire_all()
+    pool = offers.build_pool(db, weeks.plans(db)[-1])
+    assert [item.name for item in pool.items] == ["New"]
+    # Players on offer or drafted keep what they have, until the set is deleted.
+    (shown,) = _draft(user_client)["offer"]
+    assert [item["name"] for item in shown["items"]] == ["Cheap", "Double"]
+    drafted = _pick(user_client, _draft(user_client))["team"]["players"][0]
+    assert [item["name"] for item in drafted["items"]] == ["Cheap", "Double"]
+
+    assert admin_client.delete("/api/item-sets/1").status_code == 204
+    (drafted,) = _draft(user_client)["team"]["players"]
+    assert drafted["items"] == []
 
 
 def test_simultaneous_picks_take_one_player(

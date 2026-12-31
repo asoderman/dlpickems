@@ -14,8 +14,8 @@ from dl_fantasy import schemas
 from dl_fantasy.models import Item
 from dl_fantasy.routers._db import DbSession
 from dl_fantasy.routers._limits import RateLimit
-from dl_fantasy.services import scoring, seed, weeks
-from dl_fantasy.services.draft import offers, responses, user_teams
+from dl_fantasy.services import results, scoring, seed, weeks
+from dl_fantasy.services.draft import offers, responses, simulate, user_teams
 
 # Building an offer takes several queries. People click far slower than this.
 rate_limit = RateLimit(120)
@@ -54,8 +54,9 @@ def demo_fill(payload: schemas.DemoTeam, db: DbSession) -> list[schemas.DraftPla
     return responses.offer_to_schema(db, entries)
 
 
-@router.post("/score", response_model=schemas.TestScoreResult)
-def demo_score(payload: schemas.DemoLineup, db: DbSession) -> schemas.TestScoreResult:
+@router.post("/score", response_model=schemas.DemoResult)
+def demo_score(payload: schemas.DemoLineup, db: DbSession) -> schemas.DemoResult:
+    """The team's score, compared with simulated drafts of the same week."""
     plan = _plan(db, payload.week)
     lineup: list[tuple[int, list[Item]]] = [
         (
@@ -69,6 +70,17 @@ def demo_score(payload: schemas.DemoLineup, db: DbSession) -> schemas.TestScoreR
         for pick in payload.players
     ]
     scheme = seed.ensure_default_scheme(db)
-    return scoring.score_lineup(
-        db, scheme, lineup, scoring.match_ids(db, plan.tournament_ids)
+    match_ids = scoring.match_ids(db, plan.tournament_ids)
+    result = scoring.score_lineup(db, scheme, lineup, match_ids)
+    pool = _known_players(offers.build_pool(db, plan))
+    # Seeded by the week, so the same team always gets the same percentile.
+    sample = simulate.sample(
+        pool, weeks.budget(db, weeks.now()), seed=plan.starts_on.toordinal()
+    )
+    totals = scoring.lineup_totals(db, scheme, sample, match_ids)
+    return schemas.DemoResult(
+        **result.model_dump(),
+        percentile=results.percentile(result.total, totals),
+        sample_size=len(totals),
+        other_scores=sorted(totals),
     )

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dl_fantasy.base import Base
 from dl_fantasy.models.enums import text_enum
+from dl_fantasy.models.player_match_stats import MatchStatColumns
 from dl_fantasy.models.tournament import Region
 
 if TYPE_CHECKING:
@@ -59,7 +60,7 @@ class PlayerAccount(Base):
     player: Mapped[Player] = relationship(back_populates="accounts")
 
 
-class MatchParticipant(Base):
+class MatchParticipant(MatchStatColumns, Base):
     """One account's appearance in an imported match, known player or not.
 
     ``PlayerMatchStats`` (what scoring reads) is derived from these rows, so an
@@ -76,12 +77,6 @@ class MatchParticipant(Base):
     account_id: Mapped[int] = mapped_column(BigInteger)
     side: Mapped[int] = mapped_column()
     hero_id: Mapped[int | None] = mapped_column()
-    kills: Mapped[int] = mapped_column(default=0)
-    deaths: Mapped[int] = mapped_column(default=0)
-    assists: Mapped[int] = mapped_column(default=0)
-    player_damage: Mapped[int] = mapped_column(default=0)
-    healing: Mapped[int] = mapped_column(default=0)
-    net_worth: Mapped[int] = mapped_column(default=0)
     player_id: Mapped[int | None] = mapped_column(
         ForeignKey("players.id", ondelete="SET NULL")
     )

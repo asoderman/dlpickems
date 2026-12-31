@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -168,6 +170,42 @@ def set_start(db: Session, tournament: Tournament, starts_at: datetime) -> None:
     db.flush()
 
 
+@dataclass(frozen=True)
+class MissingWeek:
+    """A Night Shift that was not added, in the week before one that was."""
+
+    number: int
+    name: str
+    starts_at: datetime
+
+
+def missing_weeks_before(
+    db: Session, tournaments: Iterable[Tournament], events: Iterable[TournamentEvent]
+) -> dict[int, MissingWeek]:
+    """The missing week before each Night Shift, by tournament id.
+
+    ``tournaments`` and ``events`` are all there are.
+    """
+    events = list(events)
+    names = {tournament.name for tournament in tournaments}
+    numbers = {(event.region, event.series_number) for event in events}
+    timezones = {row.region: row.timezone for row in db.scalars(select(EventSchedule))}
+    missing: dict[int, MissingWeek] = {}
+    for event in events:
+        if event.series_number is None or event.region not in timezones:
+            continue
+        number = event.series_number - 1
+        name = event_name(event.region, number)
+        if number < 1 or (event.region, number) in numbers or name in names:
+            continue
+        missing[event.tournament_id] = MissingWeek(
+            number=number,
+            name=name,
+            starts_at=_shift_week(event.starts_at, timezones[event.region], -WEEK),
+        )
+    return missing
+
+
 def outdated_regions(db: Session, now: datetime) -> list[Region]:
     """Regions whose next date is so old that no events are created for them."""
     return [
@@ -254,10 +292,10 @@ def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
     weeks.follow_moved(db, old_week, old_week + WEEK)
 
 
-def _shift_week(value: datetime, timezone: str) -> datetime:
-    """Add a week in local time, so the clock time survives daylight saving."""
+def _shift_week(value: datetime, timezone: str, by: timedelta = WEEK) -> datetime:
+    """Move by a week in local time, so the clock time survives daylight saving."""
     local = value.astimezone(ZoneInfo(timezone))
-    return (local + WEEK).astimezone(UTC)
+    return (local + by).astimezone(UTC)
 
 
 def renumber(db: Session, event: TournamentEvent, number: int, now: datetime) -> None:

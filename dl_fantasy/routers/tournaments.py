@@ -119,8 +119,12 @@ def list_tournaments(db: DbSession) -> list[schemas.TournamentSummary]:
     for row in db.scalars(select(TournamentTeam).order_by(TournamentTeam.team_id)):
         team_ids.setdefault(row.tournament_id, []).append(row.team_id)
 
+    tournaments = db.scalars(select(Tournament).order_by(Tournament.id)).all()
+    missing = schedule.missing_weeks_before(db, tournaments, events.values())
+
     def summary(tournament: Tournament) -> schemas.TournamentSummary:
         event = events.get(tournament.id)
+        before = missing.get(tournament.id)
         return schemas.TournamentSummary(
             id=tournament.id,
             name=tournament.name,
@@ -129,9 +133,11 @@ def list_tournaments(db: DbSession) -> list[schemas.TournamentSummary]:
             event_id=None if event is None else event.id,
             starts_at=None if event is None else event.starts_at,
             ends_at=None if event is None else event.ends_at,
+            missing_before=(
+                None if before is None else schemas.MissingWeek.model_validate(before)
+            ),
         )
 
-    tournaments = db.scalars(select(Tournament).order_by(Tournament.id))
     return [summary(tournament) for tournament in tournaments]
 
 

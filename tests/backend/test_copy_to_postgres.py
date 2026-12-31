@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy.db import upgrade
 from dl_fantasy.models import (
     Item,
+    ItemSet,
     Team,
     TeamLogo,
     User,
@@ -45,7 +46,9 @@ def source(tmp_path: Path) -> Generator[Engine]:
     with Session(engine) as db:
         logo = TeamLogo(data=b"\x89PNG\0", content_type="image/png", version="1")
         db.add(Team(id=7, name="Cloud9", logo=logo))
-        db.add(Item(id=3, name="Edited", description="", price=1600))
+        db.add(ItemSet(id=4, name="Mine", is_active=True))
+        db.flush()
+        db.add(Item(id=3, item_set_id=4, name="Edited", description="", price=1600))
         user = User(id=5, steam_id="1", role=UserRole.ADMIN)
         week = Week(id=2, starts_on=date(2026, 12, 7), budget=1, scored_at=NOW)
         db.add_all([user, week])

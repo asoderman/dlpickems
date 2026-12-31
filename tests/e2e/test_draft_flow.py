@@ -47,6 +47,7 @@ from dl_fantasy.models import (
     UserTeam,
 )
 from dl_fantasy.services import avatars, seed, sessions, steam_auth, steam_ids
+from dl_fantasy.services.sync import schedule
 
 STEAM_ID = 76561197960265729
 KILLS = 10
@@ -287,10 +288,59 @@ def test_sign_in_draft_and_see_the_score(
     expect(page.locator(".drafted-list__points").first).to_contain_text(
         f"{POINTS_PER_PLAYER:.2f}"
     )
+    expect(page.locator(".stat-tiles")).to_contain_text("1st of 1")
+    # Nobody else to compare with.
+    expect(page.get_by_text("Better than")).to_have_count(0)
+
+    # And finds it again among their results.
+    page.get_by_role("button", name="Menu").click()
+    page.get_by_role("link", name="Previous results").click()
+    expect(page.get_by_role("cell", name="1st of 1")).to_be_visible()
+    page.locator(".stats-table__row-link").click()
+    expect(page.locator(".stat-tiles")).to_contain_text(total)
 
     with database() as db:
         assert db.scalars(select(UserScore.total)).all() == [6 * POINTS_PER_PLAYER]
         assert len(db.scalars(select(UserTeam)).all()) == 1
+
+
+def test_demo_result_is_compared_with_simulated_drafts(
+    site: str, database: sessionmaker[Session], browser: Browser
+):
+    with database() as db:
+        seed.ensure_default_scheme(db)
+        _add_week(db, datetime.now(UTC) - timedelta(days=7), 1)
+        _post_results(db)
+
+    page = _open(browser, f"{site}/demo")
+    for choice in range(1, 7):
+        expect(page.get_by_text(f"Choice {choice} of 6")).to_be_visible()
+        page.locator(".medallion__button").first.click()
+    # Everyone scores the same, and ties count half.
+    expect(
+        page.get_by_role("heading", name="Better than 50% of 500 simulated drafts")
+    ).to_be_visible()
+    expect(page.locator(".drafted-list__points")).to_have_count(6)
+    # So there is nothing to draw a curve of.
+    expect(page.locator(".score-curve")).to_have_count(0)
+
+    # Now that players differ, there is.
+    with database() as db:
+        for stats in db.scalars(select(PlayerMatchStats)):
+            stats.kills = stats.player_id
+        db.commit()
+    page.get_by_role("button", name="Draft again").click()
+    for choice in range(1, 7):
+        expect(page.get_by_text(f"Choice {choice} of 6")).to_be_visible()
+        page.locator(".medallion__button").first.click()
+    curve = page.get_by_role("slider", name="Scores of 500 simulated drafts")
+    expect(curve).to_be_visible()
+    expect(page.locator(".score-curve__own")).to_contain_text("You")
+    curve.press("ArrowRight")
+    expect(page.locator(".score-curve__tooltip")).to_contain_text("Better than")
+
+    page.goto(f"{site}/results")
+    expect(page.get_by_text("Sign in to see how your drafts did.")).to_be_visible()
 
 
 def _sign_in_as_admin(page: Page, site: str, database: sessionmaker[Session]) -> None:
@@ -317,6 +367,52 @@ def test_only_admins_download_the_admin_page(
     page.goto(f"{site}/admin")
     expect(page.get_by_role("link", name="Weekly draft")).to_be_visible()
     assert any("AdminTabs" in url for url in files)
+
+
+def test_admin_adds_the_week_before_a_tournament(
+    site: str, browser: Browser, database: sessionmaker[Session]
+) -> None:
+    starts_at = datetime(2026, 12, 30, 21, tzinfo=UTC)
+    name = "Deadlock Night Shift #{} - Europe"
+    with database() as db:
+        schedule.ensure_schedules(db)
+        tournament = Tournament(name=name.format(69), region=Region.EU)
+        db.add(tournament)
+        db.flush()
+        db.add(
+            TournamentEvent(
+                tournament_id=tournament.id,
+                region=Region.EU,
+                series_number=69,
+                starts_at=starts_at,
+                ends_at=starts_at + timedelta(hours=5),
+            )
+        )
+        db.commit()
+
+    page = _open(browser, site)
+    _sign_in_as_admin(page, site, database)
+    page.goto(f"{site}/admin")
+    page.get_by_role("link", name="Tournaments", exact=True).click()
+    page.get_by_role("searchbox", name="Search tournaments").fill("#69")
+    page.get_by_text("New tournament", exact=True).click()
+    expect(page.get_by_role("button", name="APAC", exact=True)).to_be_disabled()
+    page.get_by_role("button", name="EU #68", exact=True).click()
+    expect(page.get_by_label("Name", exact=True)).to_have_value(name.format(68))
+    page.get_by_role("button", name="Create", exact=True).click()
+
+    # The new row opens for its teams, and both places offer the week before it.
+    expect(page.get_by_role("heading", name="Participants")).to_be_in_viewport()
+    expect(page.get_by_role("button", name="EU #67", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Add the week before (#67)").click()
+    expect(page.get_by_label("Name", exact=True)).to_have_value(name.format(67))
+    with database() as db:
+        added = db.scalars(
+            select(TournamentEvent).where(TournamentEvent.series_number == 68)
+        ).one()
+        assert added.region is Region.EU
+        assert added.starts_at == starts_at - timedelta(days=7)
+        assert added.tournament.name == name.format(68)
 
 
 def test_pages_that_cannot_be_shown_say_so(

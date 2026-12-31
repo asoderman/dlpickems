@@ -16,7 +16,7 @@ from dl_fantasy.models import (
     UserTeam,
     UserTeamPlayer,
 )
-from dl_fantasy.services import heroes, match_history, weeks
+from dl_fantasy.services import heroes, match_history, results, weeks
 from dl_fantasy.services.draft.offers import MIN_PRICE, PRICE_PER_GAME
 from dl_fantasy.services.draft.user_teams import can_fill
 
@@ -154,6 +154,9 @@ def visible_teams(
     """Teams as others may see them: without the players until their week locks."""
     at = weeks.now()
     by_monday = {plan.starts_on: plan for plan in weeks.plans(db)}
+    places = results.standings(
+        db, {team.week_id for team in teams if team.week_id is not None}
+    )
     result: list[schemas.UserTeam] = []
     for team in teams:
         shown = user_team_to_schema(team)
@@ -168,5 +171,8 @@ def visible_teams(
             elif team.score is not None:
                 shown.score = team.score.total
                 shown.breakdown = team.score.breakdown.get("players", [])
+                shown.standing = places.get(team.id)
+                shown.other_scores = results.other_scores(db, team)
+                shown.final = team.week.closed
         result.append(shown)
     return result
