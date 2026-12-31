@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Link } from 'react-router-dom'
 import type { DraftedPlayer, DraftPlayer, TeamWithRegion } from '../types'
 import { ItemIcon } from './ItemIcon'
@@ -7,6 +7,7 @@ import { TeamLogo } from './TeamLogo'
 import './PlayerTooltip.css'
 
 type PlayerTooltipProps = {
+  ref?: Ref<HTMLDivElement>
   player: DraftedPlayer | DraftPlayer
   /** Real-world team; only used when the player has one. */
   team: TeamWithRegion | undefined
@@ -21,6 +22,7 @@ type PlayerTooltipProps = {
 
 /** A player's name, team and price, with room for more below. */
 export function PlayerTooltip({
+  ref,
   player,
   team,
   className,
@@ -30,7 +32,7 @@ export function PlayerTooltip({
 }: PlayerTooltipProps) {
   const region = team?.region ?? player.qualifier_region
   return (
-    <div className={`player-tooltip ${className}`}>
+    <div ref={ref} className={`player-tooltip ${className}`}>
       {region !== null && (
         <span className="player-tooltip__region">
           <span className="visually-hidden">Region: </span>

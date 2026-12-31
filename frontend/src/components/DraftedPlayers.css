@@ -128,7 +128,8 @@
   transition: opacity 100ms;
 }
 
-.drafted-players__sell:is(:hover, :focus-visible) .drafted-players__refund {
+.drafted-players__sell:is(:hover, :focus-visible, [data-armed='true'])
+  .drafted-players__refund {
   opacity: 1;
 }
 
@@ -239,4 +240,21 @@
 /* Outside the draft stage, slightly smaller so tall ones stay on screen. */
 .drafted-players__item-tooltip .item-tooltip {
   --t: var(--px, 0.75px);
+}
+
+/* A long team name wraps, instead of making the page wider than the screen. */
+@media (max-width: 60rem) {
+  .drafted-players {
+    max-width: calc(100vw - 2rem);
+  }
+
+  .drafted-players__header {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    white-space: normal;
+  }
+
+  .drafted-players__name {
+    overflow-wrap: anywhere;
+  }
 }

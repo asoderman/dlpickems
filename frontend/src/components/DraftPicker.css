@@ -11,7 +11,8 @@
   position: relative;
   width: 100%;
   min-height: 100vh;
-  overflow: hidden;
+  /* Not hidden: focusing a medallion at the edge could scroll it sideways. */
+  overflow: clip;
   display: grid;
   place-items: center;
   background: #000;
@@ -47,24 +48,36 @@
   background: #00000044;
 }
 
-.draft-picker__stage {
+/* The stage, and what is drawn over it or, on small screens, stacked around it. */
+.draft-picker__board {
   /*
-   * Custom properties are substituted where they are used, so in the stage's
+   * Custom properties are substituted where they are used, so in the board's
    * descendants `cqw` resolves against this container.
    */
-  --px: calc(100cqw / 1920);
+  --stage-w: 100cqw;
+  --px: calc(var(--stage-w) / 1920);
   /* Centre of the sigil wheel: 380px below the middle of the screen. */
   --wheel-y: calc(540 * var(--px) + 380 * var(--px));
   position: relative;
+  /* Keeps the wheel's negative z-index inside the board. */
+  isolation: isolate;
   width: min(100%, (100vh - var(--draft-header-h, 0px)) * 16 / 9);
-  aspect-ratio: 16 / 9;
   container-type: inline-size;
+}
+
+.draft-picker__stage {
+  position: relative;
+  width: var(--stage-w);
+  aspect-ratio: 16 / 9;
+  /* It lies over the title and the aside; only the medallions take the pointer. */
+  pointer-events: none;
 }
 
 /* ---- Sigil wheel (#WheelBackground) ---- */
 
 .sigil-wheel {
   position: absolute;
+  z-index: -1;
   left: 50%;
   top: var(--wheel-y);
   width: calc(3500 * var(--px));
@@ -160,23 +173,12 @@
   gap: 0.6rem;
 }
 
-/* No room beside the wheel: above it instead. */
-@media (max-width: 60rem) {
-  .draft-picker__aside {
-    top: auto;
-    right: 50%;
-    bottom: calc(100% - 130 * var(--px));
-    width: max-content;
-    transform: translateX(50%);
-  }
-}
-
 /* ---- Re-roll (#ReRollPanel), centred under the top medallion ---- */
 
 .draft-picker__center {
   position: absolute;
   left: 50%;
-  top: 66.3%;
+  top: calc(716 * var(--px));
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
@@ -541,15 +543,23 @@
   font-weight: 600;
 }
 
-/* The whole row is the match link's click target. */
-.recent-performance tbody tr {
+/*
+ * The whole row is the match link's click target. Older Safaris can't position
+ * against a row, so the link reaches out of its cell and the edge cuts it off.
+ */
+.recent-performance {
+  overflow: clip;
+}
+
+.recent-performance td {
   position: relative;
 }
 
 .recent-performance__match::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 0 -100vw;
+  z-index: 1;
 }
 
 .recent-performance tbody tr:hover {
@@ -670,4 +680,177 @@
 .medallion:hover,
 .medallion:has(:focus-visible) {
   z-index: 20;
+}
+
+/* ---- Small screens ---- */
+
+/* No room on the stage: the title and the aside go above it, the team below. */
+@media (max-width: 60rem) {
+  .draft-picker__board {
+    /* How much of the empty band above the medallions the row above covers. */
+    --overlap: calc(150 * var(--px));
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    /* Room for the tooltips under the team. */
+    padding-bottom: 9rem;
+  }
+
+  .draft-picker__title,
+  .draft-picker__aside {
+    position: static;
+    margin-inline: 1.5rem;
+  }
+
+  .draft-picker__stage {
+    grid-area: 2 / 1 / auto / -1;
+    margin-top: calc(-1 * var(--overlap));
+  }
+
+  /* Over the stage, where it is on large screens. */
+  .draft-picker__center {
+    grid-area: 2 / 1 / auto / -1;
+    place-self: start center;
+    position: static;
+    margin-top: calc(716 * var(--px) - var(--overlap));
+    transform: translateY(-50%);
+  }
+
+  .draft-picker__reroll {
+    font-size: max(0.8rem, calc(30 * var(--px)));
+  }
+
+  .draft-picker__inventory {
+    grid-column: 1 / -1;
+    justify-self: center;
+    position: relative;
+    left: auto;
+    bottom: auto;
+    transform: none;
+  }
+
+  .draft-picker__inventory .drafted-players {
+    --t: 1.2px;
+  }
+
+  .draft-picker__inventory .drafted-players .drafted-players__name {
+    font-size: 1.5rem;
+  }
+
+  .draft-picker__inventory .drafted-players__worth {
+    font-size: 1.1rem;
+  }
+
+  .draft-picker__inventory .drafted-players__hint {
+    font-size: 0.85rem;
+  }
+
+  /* Tooltips open above the medallion, in the middle of the screen. */
+  .medallion :is(.medallion__tooltip, .medallion__item-tooltip) {
+    top: auto;
+    right: auto;
+    bottom: calc(100% + 0.6cqw);
+    /* The side slots are 22.19% of the stage from its middle. */
+    left: calc(50% + 0.2219 * var(--stage-w) * (1 - var(--index)));
+    transform: translateX(-50%);
+  }
+
+  .medallion__tooltip {
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 1rem);
+    white-space: normal;
+  }
+
+  /* Large enough to make out and to tap, over the edge of the ring. */
+  .medallion__items {
+    --item-gap: 0.35rem;
+    --item-size: 1.75rem;
+    top: calc(292 * var(--px));
+  }
+
+  .draft-picker .price-parts .price-parts__icon {
+    --item-icon-size: 1.75rem;
+  }
+
+  /* Readable, instead of scaled with the stage. */
+  .draft-picker
+    :is(.medallion__item-tooltip, .drafted-players__item-tooltip)
+    .item-tooltip {
+    --t: min(0.75px, calc((100vw - 1rem) / 450));
+  }
+}
+
+/*
+ * Phones: everything in one column. The stage is wider than the screen, which
+ * crops only its empty sides, so that the medallions are large enough to tap.
+ */
+@media (max-width: 40rem) {
+  .draft-picker__board {
+    --stage-w: 150cqw;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .draft-picker__title {
+    margin-bottom: 1rem;
+    text-align: center;
+  }
+
+  .draft-picker__title h1 {
+    font-size: 2rem;
+  }
+
+  .draft-picker__title p {
+    margin: 0.25rem 0 0;
+    font-size: 1.1rem;
+  }
+
+  .draft-picker__souls {
+    margin: 0.4rem 0 0;
+    font-size: 1.4rem;
+  }
+
+  /* Without the empty bands above and below the medallions. */
+  .draft-picker__stage {
+    flex: none;
+    margin-block: calc(-190 * var(--px)) calc(-170 * var(--px));
+  }
+
+  .draft-picker__center {
+    align-self: center;
+    margin-block: 0 1.5rem;
+    transform: none;
+  }
+
+  .draft-picker__reroll {
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.4rem 1.5rem;
+    font-size: 1.1rem;
+    border-width: 2px;
+  }
+
+  .draft-picker__note {
+    max-width: min(24rem, 100vw - 2rem);
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+  }
+
+  .medallion__price {
+    top: calc(44 * var(--px));
+    font-size: max(0.75rem, calc(30 * var(--px)));
+  }
+
+  .medallion__name {
+    font-size: max(0.8rem, calc(36 * var(--px)));
+  }
+
+  .medallion__name--long {
+    width: calc(300 * var(--px));
+    font-size: max(0.65rem, calc(25 * var(--px)));
+  }
 }

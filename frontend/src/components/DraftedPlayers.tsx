@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { MAX_TEAM_SIZE } from '../constants'
+import { keepOnScreen } from '../keepOnScreen'
 import type { DraftedPlayer, Item, ScoringScheme, TeamWithRegion } from '../types'
 import { ItemBadges } from './ItemBadges'
 import { ItemIcon } from './ItemIcon'
@@ -108,6 +109,61 @@ export function DraftedPlayers({
   )
 }
 
+/**
+ * Selling by touch takes two taps: the first shows what a sale gives back, as
+ * hovering does for a mouse. Some browsers send no click for a tap that reveals
+ * something, so taps are counted by their pointerdown.
+ */
+function useTapTwice(action: () => void) {
+  const [armed, setArmed] = useState(false)
+  // Set by a press on this button, so a stray click never sells.
+  const ready = useRef(false)
+  const button = useRef<HTMLButtonElement>(null)
+
+  // Touching anything else takes the first tap back.
+  useEffect(() => {
+    if (!armed) {
+      return
+    }
+    function disarm(event: Event) {
+      if (!button.current?.contains(event.target as Node)) {
+        setArmed(false)
+      }
+    }
+    document.addEventListener('pointerdown', disarm)
+    return () => document.removeEventListener('pointerdown', disarm)
+  }, [armed])
+
+  return {
+    ref: button,
+    'data-armed': armed,
+    onPointerDown: (event: PointerEvent) => {
+      const touch = event.pointerType === 'touch'
+      ready.current = !touch || armed
+      setArmed(touch)
+    },
+    // The touch became a scroll.
+    onPointerCancel: () => setArmed(false),
+    onClick: (event: MouseEvent) => {
+      // A click from the keyboard has no detail.
+      if (event.detail === 0 || ready.current) {
+        action()
+      }
+      ready.current = false
+    },
+  }
+}
+
+/** Above or below all slots, so that it covers none of them. */
+function placeTooltip(tooltip: HTMLElement | null) {
+  keepOnScreen(tooltip, tooltip?.closest('.drafted-players__slots'))
+}
+
+/** On top of the player's tooltip, or as near as fits. */
+function placeItemTooltip(tooltip: HTMLElement | null) {
+  keepOnScreen(tooltip)
+}
+
 type DraftedPlayerSlotProps = {
   player: DraftedPlayer
   team: TeamWithRegion | undefined
@@ -125,6 +181,7 @@ function DraftedPlayerSlot({
   onSell,
 }: DraftedPlayerSlotProps) {
   const [hoveredItem, setHoveredItem] = useState<Item | null>(null)
+  const sellButton = useTapTwice(() => onSell?.(player))
   const picture = (
     <>
       <PlayerAvatar player={player} className="drafted-players__avatar" />
@@ -139,13 +196,21 @@ function DraftedPlayerSlot({
     </>
   )
   return (
-    <li className="drafted-players__slot drafted-players__slot--filled">
+    <li
+      className="drafted-players__slot drafted-players__slot--filled"
+      // A tap counts as entering, too.
+      onMouseEnter={(event) =>
+        placeTooltip(
+          event.currentTarget.querySelector<HTMLElement>('.drafted-players__tooltip'),
+        )
+      }
+    >
       {onSell !== undefined ? (
         <button
           type="button"
           className="drafted-players__link drafted-players__sell"
           aria-label={`Sell ${player.name} for ${refund(player)} souls`}
-          onClick={() => onSell(player)}
+          {...sellButton}
         >
           {picture}
           <span className="drafted-players__refund" aria-hidden="true">
@@ -175,7 +240,12 @@ function DraftedPlayerSlot({
           onHover={setHoveredItem}
         />
         {hoveredItem !== null && (
-          <div className="drafted-players__item-tooltip" role="tooltip">
+          <div
+            key={hoveredItem.id}
+            ref={placeItemTooltip}
+            className="drafted-players__item-tooltip"
+            role="tooltip"
+          >
             <ItemTooltip item={hoveredItem} scheme={scheme} />
           </div>
         )}

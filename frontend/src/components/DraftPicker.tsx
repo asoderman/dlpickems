@@ -6,6 +6,7 @@ import { ItemTooltip } from './ItemTooltip'
 import { PlayerAvatar } from './PlayerAvatar'
 import { PlayerTooltip } from './PlayerTooltip'
 import { Souls } from './Souls'
+import { keepOnScreen } from '../keepOnScreen'
 import type { DraftPlayer, Item, RecentMatch, ScoringScheme, TeamWithRegion } from '../types'
 import './DraftPicker.css'
 
@@ -67,9 +68,9 @@ type DraftPickerProps = {
    * The stage shrinks to keep the whole picker on one screen.
    */
   header?: ReactNode
-  /** Drawn in the top right corner of the stage. */
+  /** Drawn in the top right corner of the stage, or above it on small screens. */
   aside?: ReactNode
-  /** Drawn at the bottom centre of the stage. */
+  /** Drawn at the bottom centre of the stage, or below it on small screens. */
   inventory?: ReactNode
 }
 
@@ -97,9 +98,7 @@ export function DraftPicker({
     >
       <div className="draft-picker__bg" aria-hidden="true" />
       {header !== undefined && <div className="draft-picker__header">{header}</div>}
-      <div className="draft-picker__stage">
-        <SigilWheel />
-
+      <div className="draft-picker__board">
         <header className="draft-picker__title">
           <h1>Select Player</h1>
           <p>
@@ -112,27 +111,30 @@ export function DraftPicker({
 
         {aside !== undefined && <div className="draft-picker__aside">{aside}</div>}
 
-        {players.slice(0, SLOT_POSITIONS.length).map((player, index) => (
-          <SelectionMedallion
-            // A new offer mounts new medallions, which plays their reveal.
-            key={`${offerId}-${player.choice}`}
-            player={player}
-            index={index}
-            color={medallionColor(offerId, player.choice)}
-            tooltipSide={ITEM_TOOLTIP_SIDES[index]}
-            team={playerTeam?.(player)}
-            scheme={scheme}
-            affordable={player.price <= souls}
-            state={
-              leaving?.offerId !== offerId
-                ? 'offered'
-                : leaving.picked === player.choice
-                  ? 'picked'
-                  : 'dismissed'
-            }
-            onSelect={onSelect}
-          />
-        ))}
+        <div className="draft-picker__stage">
+          <SigilWheel />
+          {players.slice(0, SLOT_POSITIONS.length).map((player, index) => (
+            <SelectionMedallion
+              // A new offer mounts new medallions, which plays their reveal.
+              key={`${offerId}-${player.choice}`}
+              player={player}
+              index={index}
+              color={medallionColor(offerId, player.choice)}
+              tooltipSide={ITEM_TOOLTIP_SIDES[index]}
+              team={playerTeam?.(player)}
+              scheme={scheme}
+              affordable={player.price <= souls}
+              state={
+                leaving?.offerId !== offerId
+                  ? 'offered'
+                  : leaving.picked === player.choice
+                    ? 'picked'
+                    : 'dismissed'
+              }
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
 
         <div className="draft-picker__center">{center}</div>
 
@@ -142,6 +144,11 @@ export function DraftPicker({
       </div>
     </section>
   )
+}
+
+/** For a tooltip in a medallion, which it opens above or below. */
+function placeTooltip(tooltip: HTMLElement | null) {
+  keepOnScreen(tooltip, tooltip?.parentElement)
 }
 
 type SelectionMedallionProps = {
@@ -187,6 +194,10 @@ function SelectionMedallion({
       data-high-tier={isHighTier(player)}
       data-affordable={affordable}
       style={{ ...SLOT_POSITIONS[index], '--index': index } as CSSProperties}
+      // A tap counts as entering, too.
+      onMouseEnter={(event) =>
+        placeTooltip(event.currentTarget.querySelector<HTMLElement>('.medallion__tooltip'))
+      }
     >
       <button
         type="button"
@@ -207,6 +218,8 @@ function SelectionMedallion({
       </button>
       {hoveredItem !== null ? (
         <div
+          key={hoveredItem.id}
+          ref={placeTooltip}
           className="medallion__item-tooltip"
           data-side={tooltipSide}
           role="tooltip"
@@ -215,6 +228,7 @@ function SelectionMedallion({
         </div>
       ) : (
         <PlayerTooltip
+          ref={placeTooltip}
           player={player}
           team={team}
           className="medallion__tooltip"

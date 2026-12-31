@@ -142,7 +142,6 @@ body:has(.site-page) {
 }
 
 .stats-table tbody tr {
-  position: relative;
   border-top: 1px solid var(--line);
 }
 
@@ -184,11 +183,26 @@ body:has(.site-page) {
   background: #24251d;
 }
 
-/* The whole row is the link's click target. */
+/*
+ * The whole row is the link's click target. Older Safaris can't position against
+ * a row, so the link reaches out of its cell and `.stats-table__rows` cuts it off.
+ */
+.stats-table__rows {
+  /* As wide as the table, whose headers and week names may still wrap. */
+  width: min-content;
+  min-width: 100%;
+  overflow: clip;
+}
+
+.stats-table td:has(> .stats-table__row-link) {
+  position: relative;
+}
+
 .stats-table__row-link::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 0 -200vw;
+  z-index: 1;
 }
 
 .hero-icon {
@@ -506,8 +520,12 @@ body:has(.site-page) {
 
 /* No room side by side: the team comes first. */
 @media (max-width: 60rem) {
-  /* And its tooltips open below. */
-  .draft-done .drafted-players .drafted-players__tooltip {
+  /* And its tooltips open below, also under the draft. */
+  :is(.draft-done, .draft-picker__inventory) .drafted-players .drafted-players__tooltip {
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 1rem);
+    white-space: normal;
     top: calc(100% + 8 * var(--t));
     right: auto;
     bottom: auto;
@@ -515,13 +533,13 @@ body:has(.site-page) {
     transform: translateX(-50%);
   }
 
-  .draft-done .drafted-players .drafted-players__tooltip::after {
+  :is(.draft-done, .draft-picker__inventory) .drafted-players .drafted-players__tooltip::after {
     inset: auto 0 100%;
     width: auto;
     height: calc(8 * var(--t));
   }
 
-  .draft-done .drafted-players .drafted-players__item-tooltip {
+  :is(.draft-done, .draft-picker__inventory) .drafted-players .drafted-players__item-tooltip {
     left: 50%;
     transform: translateX(-50%);
   }
@@ -595,5 +613,25 @@ a.last-result {
 
   .results-week {
     white-space: normal;
+  }
+
+  /* Room for some stats beside the hero and the player. */
+  .stats-table--fixed :is(th, td) {
+    padding-inline: 0.4rem;
+  }
+
+  .stats-table--fixed .hero-icon {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .stats-table--fixed :is(th, td):nth-child(2) {
+    left: 2.6rem;
+  }
+
+  .stats-table--fixed td:nth-child(2) {
+    max-width: 6rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
