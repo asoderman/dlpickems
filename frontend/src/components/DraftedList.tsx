@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { formatChange, formatNumber } from '../format'
-import { statLabel, summarizeEffect } from '../itemEffects'
+import { isShownStat, statLabel, summarizeEffect } from '../itemEffects'
 import type { DraftedPlayer, Item, ItemPoints, PlayerBreakdown } from '../types'
 import { ItemIcon } from './ItemIcon'
 import { PlayerAvatar } from './PlayerAvatar'
@@ -76,7 +76,7 @@ function DraftedRow({ player, teamName, score, final }: DraftedRowProps) {
           <p className="drafted-list__points">
             <strong>{formatNumber(score.total, 2)}</strong> points
           </p>
-          <PlayerStats score={score} final={final} />
+          <PlayerStats score={score} items={player.items} final={final} />
         </>
       )}
     </li>
@@ -122,8 +122,18 @@ function DraftedItems({ items, scored }: DraftedItemsProps) {
   )
 }
 
-/** Every stat with the points it gave, items included. */
-function PlayerStats({ score, final }: { score: PlayerBreakdown; final: boolean }) {
+type PlayerStatsProps = {
+  score: PlayerBreakdown
+  items: Item[]
+  final: boolean
+}
+
+/** The stats with the points they gave, items included. */
+function PlayerStats({ score, items, final }: PlayerStatsProps) {
+  // Also when they gave nothing, or it looks as if the item doesn't work.
+  const ofItems = new Set(
+    items.flatMap((item) => item.effects.map((effect) => effect.stat)),
+  )
   const stats = Object.entries(score.stats)
   if (stats.every(([, value]) => value === 0)) {
     return (
@@ -132,7 +142,11 @@ function PlayerStats({ score, final }: { score: PlayerBreakdown; final: boolean 
   }
   return (
     <dl className="drafted-list__stats">
-      {stats.map(([stat, value]) => (
+      {stats
+        .filter(
+          ([stat]) => ofItems.has(stat) || isShownStat(stat, score.points[stat] ?? 0),
+        )
+        .map(([stat, value]) => (
         <div key={stat}>
           <dt>{statLabel(stat)}</dt>
           <dd>

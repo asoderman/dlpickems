@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
-import { statLabel } from '../../itemEffects'
+import { STAT_KEYS, isShownStat, statLabel } from '../../itemEffects'
 import type {
   Item,
   MatchSummary,
@@ -131,12 +131,12 @@ export function TestScoringTab() {
       render: (player: ResultPlayer) =>
         player.items.length ? player.items.join(', ') : '—',
     },
-    ...(['kills', 'deaths', 'assists', 'damage', 'healing', 'net_worth'] as const).map(
-      (key) => ({
-        header: statLabel(key),
-        render: (p: ResultPlayer) => (p.points[key] ?? 0).toFixed(1),
-      }),
-    ),
+    ...STAT_KEYS.filter((key) =>
+      result?.players.some((player) => isShownStat(key, player.points[key] ?? 0)),
+    ).map((key) => ({
+      header: statLabel(key),
+      render: (p: ResultPlayer) => (p.points[key] ?? 0).toFixed(1),
+    })),
     { header: 'Total', render: (player: ResultPlayer) => player.total.toFixed(1) },
   ]
 

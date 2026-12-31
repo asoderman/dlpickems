@@ -28,6 +28,11 @@ export function Rules({ info, scheme }: RulesProps) {
           least {reroll}, plus the price of their items.
         </li>
         <li>
+          Players who played one game or none last week are more likely to come with
+          expensive items. The more games they played, the cheaper their items tend to
+          be.
+        </li>
+        <li>
           A re-roll costs {reroll} souls. Until your team is complete, you can click a
           player on it to sell them for half their price. You are only offered players
           you could afford, if need be by selling your whole team.

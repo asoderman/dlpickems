@@ -109,6 +109,14 @@ Shifts. The rules are on the site (`frontend/src/components/Rules.tsx`) and enfo
 
 To correct someone's draft, use **Drafts**.
 
+Items belong to sets, and the draft offers those of the active one. Under **Items**, make
+another set active, copy one to change it in peace, or export it to a JSON file.
+Importing such a file, here or on another server, always adds a new set. A new database
+starts with the set in `seed_data/items.json`.
+
+When a new version tracks more stats, matches imported before have zeros for them. Press
+**Re-import all matches** under **Matches** once to fill them in.
+
 The budget, the lock and the Twitch channel are set under **Weekly draft**, and item
 prices under **Items**, next to what each item is worth on average.
 

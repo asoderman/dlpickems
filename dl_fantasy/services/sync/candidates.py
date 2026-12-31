@@ -41,6 +41,8 @@ def _trim(match: dict[str, Any]) -> dict[str, Any]:
     """Keep only what importing and reviewing need."""
     heroes = deadlock_api.extract_heroes(match)
     sides = deadlock_api.extract_sides(match)
+    # Left out if unknown, so that ``has_final_stats`` can still tell.
+    damage = deadlock_api.DAMAGE_SOURCES if deadlock_api.has_final_stats(match) else ()
     return {
         "match_id": int(match["match_id"]),
         "start_time": match["start_time"],
@@ -55,9 +57,12 @@ def _trim(match: dict[str, Any]) -> dict[str, Any]:
                 "deaths": stats["deaths"],
                 "assists": stats["assists"],
                 "final_stats": {
-                    "player_damage": stats["player_damage"],
-                    "player_healing": stats["healing"],
                     "net_worth": stats["net_worth"],
+                    **{
+                        key: stats[name]
+                        for name, key in deadlock_api.FINAL_STATS.items()
+                    },
+                    **{name: stats[name] for name in damage},
                 },
             }
             for account_id, stats in deadlock_api.extract_player_stats(match).items()
@@ -123,6 +128,79 @@ def import_by_id(db: Session, match_id: int, data: dict[str, Any]) -> Match:
     match = deadlock_api.import_match_data(db, match_id, data)
     store_lobbies(db, [data.get("match_info") or data])
     return match
+
+
+class Reimported(NamedTuple):
+    updated: int
+    # Valve ids of matches whose stats could not be fetched; they are unchanged.
+    failed: list[int]
+
+
+def _fetch_again(match_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Fresh, trimmed data of these matches. Leaves out those without every stat."""
+    found = deadlock_api.fetch_matches(match_ids)
+    result: dict[int, dict[str, Any]] = {}
+    for match_id in match_ids:
+        try:
+            fetched = found.get(match_id)
+            if fetched is None or not deadlock_api.has_final_stats(fetched):
+                fetched = deadlock_api.fetch_match_metadata(match_id)
+            # Otherwise the stats we have would become zeros.
+            if not deadlock_api.has_final_stats(fetched):
+                raise MatchImportError(f"Match {match_id} came without stats")
+            result[match_id] = _trim(fetched.get("match_info") or fetched)
+        except (
+            deadlock_api.DeadlockApiError,
+            MatchImportError,
+            ArithmeticError,
+            AttributeError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ) as exc:
+            logger.warning("Could not import match %s again: %r", match_id, exc)
+    return result
+
+
+def reimport_all(db: Session) -> Reimported:
+    """Fetch every imported match again and replace its stats.
+
+    For stats that weren't tracked yet when it was imported. Its teams, tournament and
+    the players picked by hand stay as they are. Lobbies that were saved without those
+    stats get them too, for when they are approved. Raises ``DeadlockApiError``. Commits
+    before the requests; the caller commits the result.
+    """
+    match_ids = [
+        id_
+        for id_ in db.scalars(select(Match.valve_match_id).order_by(Match.id))
+        if id_ is not None
+    ]
+    lobby_ids = [
+        row.valve_match_id
+        for row in db.scalars(select(MatchCandidate).order_by(MatchCandidate.id))
+        if row.valve_match_id not in match_ids
+        and not deadlock_api.has_final_stats(row.data)
+    ]
+    # Don't hold a transaction open during the requests.
+    db.commit()
+    found = _fetch_again(match_ids + lobby_ids)
+    updated = 0
+    for match in db.scalars(
+        select(Match).where(Match.valve_match_id.in_(match_ids))
+    ).all():
+        data = found.get(match.valve_match_id or 0)
+        if data is not None:
+            deadlock_api.record_participants(db, match, data)
+            updated += 1
+    for row in db.scalars(
+        select(MatchCandidate).where(MatchCandidate.valve_match_id.in_(found))
+    ):
+        # So that importing it from the review page later has these stats too.
+        row.data = found[row.valve_match_id]
+    db.flush()
+    return Reimported(
+        updated, [id_ for id_ in match_ids + lobby_ids if id_ not in found]
+    )
 
 
 type ReviewState = Literal[

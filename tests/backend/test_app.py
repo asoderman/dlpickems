@@ -15,6 +15,7 @@ from dl_fantasy.db import enable_sqlite_foreign_keys
 from dl_fantasy.models import (
     Item,
     ItemEffect,
+    ItemSet,
     Match,
     MatchCandidate,
     MatchParticipant,
@@ -31,7 +32,7 @@ from dl_fantasy.models import (
     UserTeam,
     UserTeamPlayer,
 )
-from dl_fantasy.services import deadlock_api, scoring, seed, steam_ids
+from dl_fantasy.services import accounts, deadlock_api, scoring, seed, steam_ids
 
 
 def test_create_team(admin_client: TestClient):
@@ -512,7 +513,10 @@ def test_avatar_follows_a_changed_account(
 
 def test_user_team_includes_drafted_players(client: TestClient, db: Session):
     team = UserTeam(name="My Team", user=User(steam_id="drafter"))
-    item = Item(name="Glass Cannon")
+    item_set = ItemSet(name="Default", is_active=True)
+    db.add(item_set)
+    db.flush()
+    item = Item(item_set_id=item_set.id, name="Glass Cannon")
     team.roster.append(
         UserTeamPlayer(player=Player(name="Zergyy"), price=800, items=[item])
     )
@@ -660,20 +664,20 @@ def test_extract_player_stats_from_fixture():
     stats = deadlock_api.extract_player_stats(_deadlock_match_fixture())
 
     assert stats[9001] == {
+        **dict.fromkeys(accounts.STAT_FIELDS, 0),
         "kills": 9,
         "deaths": 7,
         "assists": 13,
         "player_damage": 48717,
         "healing": 8355,
-        "net_worth": 0,
     }
     assert stats[9002] == {
+        **dict.fromkeys(accounts.STAT_FIELDS, 0),
         "kills": 3,
         "deaths": 7,
         "assists": 22,
         "player_damage": 28554,
         "healing": 18721,
-        "net_worth": 0,
     }
 
 
@@ -682,6 +686,7 @@ def test_extract_player_stats_from_single_endpoint_shape():
     stats = deadlock_api.extract_player_stats(_single_match_fixture())
 
     assert stats[9001] == {
+        **dict.fromkeys(accounts.STAT_FIELDS, 0),
         "kills": 2,
         "deaths": 9,
         "assists": 8,
@@ -1607,18 +1612,10 @@ def test_seed_default_scoring_idempotent(db: Session):
     scheme, items = seed.seed_default_scoring(db)
     assert scheme.is_default
     assert scheme.name == "Default"
-    assert {item.name for item in items} == {
-        "Glass Cannon",
-        "Close Quarters",
-        "Healing Booster",
-        "Trophy Collector",
-        "Golden Goose Egg",
-        "Cursed Relic",
-    }
-    assert db.scalar(select(func.count()).select_from(Item)) == 6
+    assert len(items) == 29
     # Re-running does not duplicate.
     seed.seed_default_scoring(db)
-    assert db.scalar(select(func.count()).select_from(Item)) == 6
+    assert db.scalar(select(func.count()).select_from(Item)) == 29
     assert db.scalar(select(func.count()).select_from(ScoringScheme)) == 1
 
 
@@ -1652,8 +1649,8 @@ def test_actual_player_score_aggregation(db: Session):
     stats_rows = list(db.scalars(select(PlayerMatchStats)))
     mods = scoring.resolve_modifiers([glass_cannon])
     score = scoring._score_player(player.id, player.name, stats_rows, scheme, mods)
-    # kills 27 + assists 13 + damage 48.717*1.25 + healing 8.355 + deaths -7
-    assert round(score.total, 2) == round(27 + 13 + (48.717 * 1.25) + 8.355 - 7, 2)
+    # kills 27 + assists 13 + damage 48.717*1.6 + healing 8.355 + deaths -7
+    assert round(score.total, 2) == round(27 + 13 + (48.717 * 1.6) + 8.355 - 7, 2)
 
 
 # --- Scoring endpoints ---
@@ -1913,7 +1910,7 @@ def test_deleted_seed_item_stays_deleted(admin_client: TestClient, db: Session):
     assert admin_client.delete(f"/api/items/{item_id}").status_code == 204
     _ = seed.seed_default_scoring(db)
 
-    assert len(admin_client.get("/api/items").json()) == 5
+    assert len(admin_client.get("/api/items").json()) == 28
 
 
 def test_there_is_always_a_default_scheme(admin_client: TestClient):
@@ -2096,3 +2093,13 @@ def test_player_matches(client: TestClient, db: Session):
     assert [r["opponent"]["name"] for r in rows[1:]] == ["Melee Creeps"] * 3
     assert rows[1]["player_damage"] == 9000
     assert client.get("/api/players/999/matches").status_code == 404
+
+
+def test_without_the_items_file_the_app_starts_with_an_empty_set(
+    db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An older Docker volume over seed_data doesn't have it."""
+    monkeypatch.setattr(seed, "ITEMS_FILE", tmp_path / "items.json")
+    for _ in range(2):
+        assert seed.ensure_seed_items(db) == []
+    assert db.scalars(select(ItemSet.is_active)).all() == [True]

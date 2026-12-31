@@ -150,6 +150,40 @@ body:has(.site-page) {
   background: rgb(255 239 215 / 0.07);
 }
 
+/* Opaque, as the other columns scroll underneath. */
+.stats-table--fixed :is(th, td):nth-child(-n + 2) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #14160f;
+}
+
+/* These tables have many columns, so they get the room, and headers can wrap. */
+.site-page:has(.stats-table--fixed) {
+  max-width: 100rem;
+}
+
+.stats-table--fixed th[data-numeric='true'] {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+/* Next to the icon: its width and the cell's padding. */
+.stats-table--fixed :is(th, td):nth-child(2) {
+  left: 3.8rem;
+  /* Collapsed borders would scroll away. */
+  box-shadow: inset -1px 0 var(--line);
+}
+
+.stats-table--fixed th:nth-child(-n + 2) {
+  color: rgb(255 239 215 / 0.7);
+  opacity: 1;
+}
+
+.stats-table--fixed tbody tr:hover td:nth-child(-n + 2) {
+  background: #24251d;
+}
+
 /* The whole row is the link's click target. */
 .stats-table__row-link::after {
   content: '';

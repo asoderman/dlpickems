@@ -6,7 +6,7 @@ import type { ScoringScheme, StatEffect, StatKey } from './types'
  *
  *   point_value = scheme.points[stat] * multiplier + add_points
  *
- * Damage, healing and net worth are scored per 1k; other stats per unit.
+ * Stats with large values, such as damage, are scored per 1k; others per unit.
  */
 
 const STAT_LABELS: Record<StatKey, string> = {
@@ -16,6 +16,34 @@ const STAT_LABELS: Record<StatKey, string> = {
   damage: 'Damage',
   healing: 'Healing',
   net_worth: 'Net Worth',
+  objective_damage: 'Objective Damage',
+  jungle_damage: 'Jungle Damage',
+  denies: 'Denies',
+  melee_kills: 'Melee Kills',
+  ability_kills: 'Ability Kills',
+  healing_prevented: 'Healing Prevented',
+  barrier: 'Barrier',
+  damage_mitigated: 'Damage Mitigated',
+  gun_damage: 'Gun Damage',
+  spirit_damage: 'Spirit Damage',
+  melee_damage: 'Melee Damage',
+}
+
+export const STAT_KEYS = Object.keys(STAT_LABELS) as StatKey[]
+
+/** The stats every result shows. The others only matter with an item for them. */
+const MAIN_STATS = new Set([
+  'kills',
+  'deaths',
+  'assists',
+  'damage',
+  'healing',
+  'net_worth',
+])
+
+/** Whether to show a stat in a result, given the points it brought. */
+export function isShownStat(stat: string, points: number): boolean {
+  return MAIN_STATS.has(stat) || points !== 0
 }
 
 /** Unit a stat is scored per, e.g. "Kill" or "1k Damage". */
@@ -26,6 +54,17 @@ const STAT_UNITS: Record<StatKey, string> = {
   damage: '1k Damage',
   healing: '1k Healing',
   net_worth: '1k Net Worth',
+  objective_damage: '1k Objective Damage',
+  jungle_damage: '1k Jungle Damage',
+  denies: 'Deny',
+  melee_kills: 'Melee Kill',
+  ability_kills: 'Ability Kill',
+  healing_prevented: '1k Healing Prevented',
+  barrier: '1k Barrier',
+  damage_mitigated: '1k Damage Mitigated',
+  gun_damage: '1k Gun Damage',
+  spirit_damage: '1k Spirit Damage',
+  melee_damage: '1k Melee Damage',
 }
 
 function isStatKey(stat: string): stat is StatKey {

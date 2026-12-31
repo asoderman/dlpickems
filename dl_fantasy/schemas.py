@@ -109,12 +109,17 @@ class Item(ItemSummary):
     effects: list[StatEffect] = Field(default_factory=list)
 
 
-class ItemCreate(BaseModel):
+class ItemText(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     description: str = Field(default="", max_length=255)
     icon: str | None = Field(default=None, max_length=64)
+
+
+class ItemCreate(ItemText):
     price: ItemPrice = ITEM_PRICES[0]
     effects: StatEffects = Field(default_factory=list)
+    # Defaults to the active set.
+    item_set_id: Int32 | None = None
 
 
 class ItemPatch(BaseModel):
@@ -124,6 +129,52 @@ class ItemPatch(BaseModel):
     icon: str | None = Field(default=None, max_length=64)
     price: ItemPrice | None = None
     effects: StatEffects | None = None
+
+
+class ItemSetEntry(ItemText):
+    """An item in a file. Its price and effects can't be left out by accident."""
+
+    price: ItemPrice
+    effects: StatEffects
+
+
+def _unique_names(value: list[ItemSetEntry]) -> list[ItemSetEntry]:
+    names = [item.name for item in value]
+    if repeated := sorted({name for name in names if names.count(name) > 1}):
+        raise ValueError(f"these items are listed twice: {', '.join(repeated)}")
+    return value
+
+
+ItemSetEntries = Annotated[
+    list[ItemSetEntry], Field(max_length=500), AfterValidator(_unique_names)
+]
+ItemSetName = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class ItemSetFile(BaseModel):
+    """What the admin page exports and imports; ``seed_data/items.json`` is one."""
+
+    format: Literal["dl-fantasy-items"]
+    version: Annotated[int, Field(ge=1, le=1)]
+    name: ItemSetName
+    items: ItemSetEntries
+
+
+class ItemSetCreate(BaseModel):
+    name: ItemSetName
+    items: ItemSetEntries = Field(default_factory=list)
+
+
+class ItemSetPatch(BaseModel):
+    name: ItemSetName
+
+
+class ItemSetSummary(BaseModel):
+    id: int
+    name: str
+    is_active: bool
+    # How many items it has.
+    size: int
 
 
 class ScoringSchemeCreate(BaseModel):
@@ -485,19 +536,41 @@ class MatchImport(BaseModel):
     refresh: bool = False
 
 
-class PlayerMatchStats(BaseModel):
-    id: int
-    player_id: int
-    player_name: str
+class MatchStats(BaseModel):
+    """What someone did in one match; see ``accounts.STAT_FIELDS``."""
+
     kills: int
     deaths: int
     assists: int
     player_damage: int
     healing: int
     net_worth: int
+    objective_damage: int
+    jungle_damage: int
+    denies: int
+    melee_kills: int
+    ability_kills: int
+    healing_prevented: int
+    barrier: int
+    damage_mitigated: int
+    gun_damage: int
+    spirit_damage: int
+    melee_damage: int
 
 
-class MatchParticipant(BaseModel):
+class PlayerMatchStats(MatchStats):
+    id: int
+    player_id: int
+    player_name: str
+
+
+class MatchReimport(BaseModel):
+    updated: int
+    # Valve ids of matches that could not be fetched, which are unchanged.
+    failed: list[int]
+
+
+class MatchParticipant(MatchStats):
     """One account in a match, with its hero so an admin can recognise it."""
 
     account_id: int
@@ -508,12 +581,6 @@ class MatchParticipant(BaseModel):
     player_name: str | None
     # Picked for this match only, rather than through a linked account.
     manual: bool
-    kills: int
-    deaths: int
-    assists: int
-    player_damage: int
-    healing: int
-    net_worth: int
 
 
 class ParticipantAssign(BaseModel):

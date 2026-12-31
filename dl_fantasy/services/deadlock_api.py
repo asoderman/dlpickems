@@ -12,6 +12,7 @@ offline and we don't re-issue API requests for the same match.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections import Counter
 from collections.abc import Iterable
@@ -26,13 +27,40 @@ from sqlalchemy.orm import Session
 from dl_fantasy.models import Match, MatchParticipant
 from dl_fantasy.services import accounts, rosters
 
+logger = logging.getLogger(__name__)
+
 DEADLOCK_API_BASE = "https://api.deadlock-api.com"
 # Optional; a key only raises the API rate limits.
 DEADLOCK_API_KEY = os.getenv("DEADLOCK_API_KEY")
 
 # Keeps request URLs and responses to a reasonable size.
 ACCOUNTS_PER_REQUEST = 100
-LOBBIES_PER_REQUEST = 500
+# With their damage matrix, 50 matches are about 15 MB.
+MATCHES_PER_REQUEST = 50
+LOBBIES_PER_REQUEST = 50
+
+# Our name for a stat -> the API's, for those it lists among a player's final stats.
+FINAL_STATS = {
+    "player_damage": "player_damage",
+    "healing": "player_healing",
+    "objective_damage": "boss_damage",
+    "jungle_damage": "neutral_damage",
+    "denies": "denies",
+    "melee_kills": "melee_kills",
+    "ability_kills": "ability_kills",
+    "healing_prevented": "heal_prevented",
+    "barrier": "player_barriering",
+    "damage_mitigated": "damage_mitigated",
+}
+
+# Our name for a kind of damage -> what the API's damage matrix calls it.
+DAMAGE_SOURCES = {
+    "gun_damage": "Bullet",
+    "spirit_damage": "Ability",
+    "melee_damage": "Melee",
+}
+# The damage matrix also has healing and more; in the single endpoint by number.
+DAMAGE_STAT_TYPES = ("damage", 0)
 
 SEED_MATCHES_DIR = (
     Path(__file__).resolve().parent.parent.parent / "seed_data" / "matches"
@@ -101,6 +129,80 @@ def _get(client: Any, path: str, params: dict[str, Any]) -> Any:
         raise DeadlockApiError(f"deadlock-api request failed: {exc}") from exc
 
 
+def _sum_damage(match: dict[str, Any]) -> dict[str, Any]:
+    """Replace the damage matrices of the bulk endpoint, which are large, with totals.
+
+    They are added to the players' final stats, under our names. Players whose matrix
+    can't be read go without; see ``has_final_stats``.
+    """
+    players = match.get("players")
+    for player in players if isinstance(players, list) else []:
+        if not isinstance(player, dict):
+            continue
+        matrix = player.pop("damage_matrix", None)
+        final = player.get("final_stats")
+        if not matrix or not final:
+            continue
+        try:
+            totals = {
+                name: sum(
+                    int(row["value"])
+                    for row in matrix
+                    if row["stat_type"] in DAMAGE_STAT_TYPES
+                    and row["source"] == source
+                    # It also has the damage others dealt to this player.
+                    and row["dealer_slot"] == player["player_slot"]
+                    and row["target_slot"] != 0  # not a hero
+                )
+                for name, source in DAMAGE_SOURCES.items()
+            }
+            final.update(totals)
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("Could not read a damage matrix: %r", exc)
+    return match
+
+
+def _damage_by_slot(match_data: dict[str, Any]) -> dict[int, dict[str, int]]:
+    """The same totals by player slot, from the matrix of the single endpoint.
+
+    Empty if there is none, or it can't be read.
+    """
+    matrix = (match_data.get("match_info") or match_data).get("damage_matrix")
+    if not matrix:
+        return {}
+    try:
+        return _read_matrix(matrix)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        logger.warning("Could not read a damage matrix: %r", exc)
+        return {}
+
+
+def _read_matrix(matrix: dict[str, Any]) -> dict[int, dict[str, int]]:
+    details = matrix["source_details"]
+    names = {source: name for name, source in DAMAGE_SOURCES.items()}
+    # Index of a source -> our name, for those that count.
+    counted = {
+        index: names[source]
+        for index, (kind, source) in enumerate(
+            zip(details["stat_type"], details["source_name"], strict=True)
+        )
+        if kind in DAMAGE_STAT_TYPES and source in names
+    }
+    result: dict[int, dict[str, int]] = {}
+    for dealer in matrix["damage_dealers"]:
+        totals = dict.fromkeys(DAMAGE_SOURCES, 0)
+        for source in dealer.get("damage_sources") or []:
+            name = counted.get(source.get("source_details_index"))
+            if name is None:
+                continue
+            for target in source.get("damage_to_players") or []:
+                # Running totals over the match, so the last one is the result.
+                if target.get("target_player_slot") and target.get("damage"):
+                    totals[name] += int(target["damage"][-1])
+        result[dealer.get("dealer_player_slot") or 0] = totals
+    return result
+
+
 def fetch_private_lobbies(
     account_ids: Iterable[int], start: datetime, end: datetime
 ) -> list[dict[str, Any]]:
@@ -121,6 +223,7 @@ def fetch_private_lobbies(
                 "include_player_info": "true",
                 "include_player_kda": "true",
                 "include_player_final_stats": "true",
+                "include_player_damage_matrix": "true",
                 "order_by": "match_id",
                 "order_direction": "asc",
                 "limit": LOBBIES_PER_REQUEST,
@@ -130,13 +233,41 @@ def fetch_private_lobbies(
                 if not isinstance(page, list):
                     raise DeadlockApiError(f"Unexpected match list: {page!r:.200}")
                 try:
-                    found.update({int(match["match_id"]): match for match in page})
+                    found.update({int(m["match_id"]): _sum_damage(m) for m in page})
                 except KeyError, TypeError, ValueError:
                     raise DeadlockApiError("A match in the list has no id") from None
                 if len(page) < LOBBIES_PER_REQUEST:
                     break
                 params["min_match_id"] = int(page[-1]["match_id"]) + 1
     return list(found.values())
+
+
+def fetch_matches(match_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+    """Full stats of many matches by id. Those the API can't find are left out."""
+    ids = sorted(match_ids)
+    found: dict[int, dict[str, Any]] = {}
+    with httpx2.Client(headers=_headers(), timeout=60.0) as client:
+        for offset in range(0, len(ids), MATCHES_PER_REQUEST):
+            batch = ids[offset : offset + MATCHES_PER_REQUEST]
+            params = {
+                "match_ids": ",".join(map(str, batch)),
+                # Private lobbies are left out by default.
+                "match_mode": "private_lobby,ranked,unranked",
+                "include_info": "true",
+                "include_player_info": "true",
+                "include_player_kda": "true",
+                "include_player_final_stats": "true",
+                "include_player_damage_matrix": "true",
+                "limit": len(batch),
+            }
+            page = _get(client, "/v1/matches/metadata", params)
+            if not isinstance(page, list):
+                raise DeadlockApiError(f"Unexpected match list: {page!r:.200}")
+            try:
+                found.update({int(m["match_id"]): _sum_damage(m) for m in page})
+            except KeyError, TypeError, ValueError:
+                raise DeadlockApiError("A match in the list has no id") from None
+    return found
 
 
 def _fetch_steam_profiles(
@@ -235,12 +366,12 @@ def _final_stat(player: dict[str, Any], key: str) -> int:
     """
     final = player.get("final_stats") or {}
     if key in final:
-        return int(final[key])
+        return int(final[key] or 0)
     snapshots = player.get("stats")
     if isinstance(snapshots, list) and snapshots:
         last = snapshots[-1]
         if isinstance(last, dict):
-            return int(last.get(key, 0))
+            return int(last.get(key) or 0)
     return 0
 
 
@@ -255,8 +386,9 @@ def _net_worth(player: dict[str, Any]) -> int:
 def extract_player_stats(
     match_data: dict[str, Any],
 ) -> dict[int, dict[str, int]]:
-    """Map account_id -> {kills, deaths, assists, player_damage, healing, net_worth}."""
+    """Map account_id -> its value for each of ``accounts.STAT_FIELDS``."""
     stats: dict[int, dict[str, int]] = {}
+    damage = _damage_by_slot(match_data)
     for player in _players(match_data):
         account_id = player.get("account_id")
         if account_id is None:
@@ -265,11 +397,25 @@ def extract_player_stats(
             "kills": int(player.get("kills", 0)),
             "deaths": int(player.get("deaths", 0)),
             "assists": int(player.get("assists", 0)),
-            "player_damage": _final_stat(player, "player_damage"),
-            "healing": _final_stat(player, "player_healing"),
             "net_worth": _net_worth(player),
+            **{name: _final_stat(player, key) for name, key in FINAL_STATS.items()},
+            **(
+                damage.get(player.get("player_slot") or 0)
+                or {name: _final_stat(player, name) for name in DAMAGE_SOURCES}
+            ),
         }
     return stats
+
+
+def has_final_stats(match_data: dict[str, Any]) -> bool:
+    """Whether the response has every stat we track, for everyone."""
+    players = _players(match_data)
+    if _damage_by_slot(match_data):
+        return bool(players) and all(player.get("stats") for player in players)
+    return bool(players) and all(
+        DAMAGE_SOURCES.keys() <= (player.get("final_stats") or {}).keys()
+        for player in players
+    )
 
 
 def parse_side(team: Any) -> int:
@@ -422,6 +568,8 @@ def record_participants(
     heroes = extract_heroes(data)
     existing = {row.account_id: row for row in match.participants}
     stats_by_account = extract_player_stats(data)
+    # Older responses don't have these; zeros must not replace what we know.
+    unknown = set() if has_final_stats(data) else DAMAGE_SOURCES.keys()
     for account_id, side in extract_sides(data).items():
         row = existing.get(account_id)
         if row is None:
@@ -430,7 +578,8 @@ def record_participants(
         row.side = side
         row.hero_id = heroes.get(account_id, row.hero_id)
         for stat, value in stats_by_account[account_id].items():
-            setattr(row, stat, value)
+            if account_id not in existing or stat not in unknown:
+                setattr(row, stat, value)
         if overrides and account_id in overrides:
             row.player_id = overrides[account_id]
             row.manual = True

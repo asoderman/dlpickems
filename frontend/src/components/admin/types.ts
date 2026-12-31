@@ -2,6 +2,7 @@
 
 import type {
   DraftedPlayer,
+  Item,
   MatchParticipant,
   MatchSummary,
   Region,
@@ -29,6 +30,30 @@ export type ItemCreate = {
   icon?: string | null
   price?: number
   effects?: StatEffect[]
+  item_set_id?: number
+}
+
+/** A set of items. The draft offers items from the active one. */
+export type ItemSet = {
+  id: number
+  name: string
+  is_active: boolean
+  /** How many items it has. */
+  size: number
+}
+
+/** An exported set; see `ItemSetFile` in the backend. */
+export type ItemSetFile = {
+  format: 'dl-fantasy-items'
+  version: 1
+  name: string
+  items: Omit<Item, 'id'>[]
+}
+
+export type MatchReimport = {
+  updated: number
+  /** Valve ids of matches that could not be fetched, which are unchanged. */
+  failed: number[]
 }
 
 export type DraftSettings = {

@@ -1,8 +1,20 @@
 import type { Item, StatEffect, StatKey } from '../../types'
 import type { Balance } from './types'
 
-/** Damage, healing and net worth are scored per 1000; see `HEAVY_STATS`. */
-const HEAVY = new Set(['damage', 'healing', 'net_worth'])
+/** Scored per 1000; see `HEAVY_STATS` in the backend. */
+const HEAVY = new Set([
+  'damage',
+  'healing',
+  'net_worth',
+  'objective_damage',
+  'jungle_damage',
+  'healing_prevented',
+  'barrier',
+  'damage_mitigated',
+  'gun_damage',
+  'spirit_damage',
+  'melee_damage',
+])
 
 /**
  * Points an item adds in an average game, following the scoring engine:

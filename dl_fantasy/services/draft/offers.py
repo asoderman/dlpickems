@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from dl_fantasy.models import Item, OfferEntry, Player
+from dl_fantasy.models import Item, ItemSet, OfferEntry, Player
 from dl_fantasy.services import weeks
 from dl_fantasy.services.rosters import TeamHistory
 from dl_fantasy.services.weeks import TEAMS_PER_EVENT, WeekPlan
@@ -25,6 +25,14 @@ PRICE_PER_GAME = 800
 MIN_PRICE = 800
 # How many items (0..2) each offered player is randomly assigned.
 MAX_ITEMS_PER_OFFER = 2
+# Games a player is charged for -> how likely each item price is, in percent. Items
+# bring more to those who play more, so they mostly get the cheaper ones.
+ITEM_ODDS = {
+    1: {800: 10, 1600: 15, 3200: 35, 6400: 40},
+    2: {800: 20, 1600: 30, 3200: 30, 6400: 20},
+    3: {800: 35, 1600: 35, 3200: 20, 6400: 10},
+    4: {800: 45, 1600: 35, 3200: 15, 6400: 5},
+}
 # An unknown team counts as this many players when picking at random.
 PLAYERS_PER_TEAM = 6
 
@@ -63,7 +71,14 @@ def build_pool(db: Session, plan: WeekPlan) -> Pool:
             for tournament_id, teams in known.items()
             if len(teams) == TEAMS_PER_EVENT - 1
         },
-        items=list(db.scalars(select(Item).order_by(Item.id))),
+        items=list(
+            db.scalars(
+                select(Item)
+                .join(ItemSet, ItemSet.id == Item.item_set_id)
+                .where(ItemSet.is_active)
+                .order_by(Item.id)
+            )
+        ),
         tournament_ids=plan.tournament_ids,
     )
 
@@ -113,6 +128,37 @@ def _random_entries(
     return unique
 
 
+def _random_items(
+    items: list[Item],
+    count: int,
+    base_price: int,
+    reach: int | None,
+    rng: random.Random,
+) -> list[Item]:
+    """Different items, by the ``ITEM_ODDS`` of a player with this price.
+
+    First their price is drawn and then one of the items that cost that, so how many
+    of them a set has doesn't matter. Prices without items left are not drawn, nor
+    those that would take the player and their items over ``reach``.
+    """
+    odds = ITEM_ODDS[min(max(base_price // PRICE_PER_GAME, 1), max(ITEM_ODDS))]
+    left = list(items)
+    total = base_price
+    picked: list[Item] = []
+    for _ in range(count):
+        if reach is not None:
+            left = [item for item in left if total + item.price <= reach]
+        if not left:
+            break
+        prices = sorted({item.price for item in left})
+        (price,) = rng.choices(prices, [odds[price] for price in prices])
+        item = rng.choice([item for item in left if item.price == price])
+        left.remove(item)
+        total += item.price
+        picked.append(item)
+    return picked
+
+
 def make_offer(
     pool: Pool,
     exclude: set[int],
@@ -120,6 +166,8 @@ def make_offer(
     rng: random.Random = _RANDOM,
 ) -> list[OfferEntry]:
     """OFFER_SIZE random players with 0 to 2 items each, priced to match.
+
+    The more games a player is charged for, the cheaper their items tend to be.
 
     A qualifying player always has one item, and the same price whatever it is.
     Nobody costs more than ``reach``, which can leave fewer players, or none.
@@ -133,12 +181,11 @@ def make_offer(
         if entry["player_id"] is None:
             continue
         entry["item_prices"] = []
-        count = rng.randint(0, min(MAX_ITEMS_PER_OFFER, len(pool.items)))
-        for item in rng.sample(pool.items, count):
-            if reach is None or entry["price"] + item.price <= reach:
-                entry["item_ids"].append(item.id)
-                entry["item_prices"].append(item.price)
-                entry["price"] += item.price
+        count = rng.randint(0, MAX_ITEMS_PER_OFFER)
+        for item in _random_items(pool.items, count, entry["price"], reach, rng):
+            entry["item_ids"].append(item.id)
+            entry["item_prices"].append(item.price)
+            entry["price"] += item.price
     return entries
 
 

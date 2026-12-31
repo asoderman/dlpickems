@@ -50,6 +50,17 @@ export type StatKey =
   | 'damage'
   | 'healing'
   | 'net_worth'
+  | 'objective_damage'
+  | 'jungle_damage'
+  | 'denies'
+  | 'melee_kills'
+  | 'ability_kills'
+  | 'healing_prevented'
+  | 'barrier'
+  | 'damage_mitigated'
+  | 'gun_damage'
+  | 'spirit_damage'
+  | 'melee_damage'
 
 export type ScoringScheme = {
   id: number
@@ -241,20 +252,35 @@ export type UserTeam = {
   breakdown: (PlayerBreakdown & { slot_id: number })[]
 }
 
-export type PlayerMatchStats = {
-  id: number
-  player_id: number
-  player_name: string
+/** What someone did in one match. */
+export type MatchStats = {
   kills: number
   deaths: number
   assists: number
   player_damage: number
   healing: number
   net_worth: number
+  objective_damage: number
+  jungle_damage: number
+  denies: number
+  melee_kills: number
+  ability_kills: number
+  healing_prevented: number
+  barrier: number
+  damage_mitigated: number
+  gun_damage: number
+  spirit_damage: number
+  melee_damage: number
+}
+
+export type PlayerMatchStats = MatchStats & {
+  id: number
+  player_id: number
+  player_name: string
 }
 
 /** One account in a match, with its hero so an admin can recognise it. */
-export type MatchParticipant = {
+export type MatchParticipant = MatchStats & {
   account_id: number
   side: number
   hero_id: number | null
@@ -263,12 +289,6 @@ export type MatchParticipant = {
   player_name: string | null
   /** Picked for this match only, rather than through a linked account. */
   manual: boolean
-  kills: number
-  deaths: number
-  assists: number
-  player_damage: number
-  healing: number
-  net_worth: number
 }
 
 export type Match = {

@@ -6,7 +6,11 @@ import { StatsTable, type StatsColumn } from '../components/StatsTable'
 import { TeamLogo } from '../components/TeamLogo'
 import { formatDateTime, formatDuration, formatNumber } from '../format'
 import { useFetch } from '../hooks/useFetch'
-import type { Match, MatchParticipant } from '../types'
+import type { Match, MatchParticipant, MatchStats } from '../types'
+
+function stat(header: string, key: keyof MatchStats): StatsColumn<MatchParticipant> {
+  return { header, numeric: true, render: (row) => formatNumber(row[key]) }
+}
 
 const COLUMNS: StatsColumn<MatchParticipant>[] = [
   {
@@ -29,9 +33,20 @@ const COLUMNS: StatsColumn<MatchParticipant>[] = [
     numeric: true,
     render: (row) => `${row.kills} / ${row.deaths} / ${row.assists}`,
   },
-  { header: 'Damage', numeric: true, render: (row) => formatNumber(row.player_damage) },
-  { header: 'Healing', numeric: true, render: (row) => formatNumber(row.healing) },
-  { header: 'Souls', numeric: true, render: (row) => formatNumber(row.net_worth) },
+  stat('Souls', 'net_worth'),
+  stat('Damage', 'player_damage'),
+  stat('Gun Damage', 'gun_damage'),
+  stat('Spirit Damage', 'spirit_damage'),
+  stat('Melee Damage', 'melee_damage'),
+  stat('Objective Damage', 'objective_damage'),
+  stat('Jungle Damage', 'jungle_damage'),
+  stat('Healing', 'healing'),
+  stat('Healing Prevented', 'healing_prevented'),
+  stat('Barrier', 'barrier'),
+  stat('Damage Mitigated', 'damage_mitigated'),
+  stat('Melee Kills', 'melee_kills'),
+  stat('Ability Kills', 'ability_kills'),
+  stat('Denies', 'denies'),
 ]
 
 export function MatchPage() {
@@ -99,6 +114,7 @@ export function MatchPage() {
               <StatsTable
                 caption={`${team.name}'s players`}
                 columns={COLUMNS}
+                fixed
                 rows={rows}
                 rowKey={(row) => row.account_id}
               />

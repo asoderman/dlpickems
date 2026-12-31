@@ -15,8 +15,8 @@ router = APIRouter(prefix="/scoring-schemes", tags=["scoring-schemes"])
 
 
 def _points_from_model(scheme: ScoringScheme) -> dict[Stat, int]:
-    """Convert the model's string-keyed points JSON back to Stat keys."""
-    return {Stat(key): value for key, value in scheme.points.items()}
+    """Every stat's points. Schemes from before a stat was tracked don't mention it."""
+    return {stat: scheme.points.get(stat.value, 0) for stat in Stat}
 
 
 def _points_to_json(points: dict[Stat, int]) -> dict[str, int]:

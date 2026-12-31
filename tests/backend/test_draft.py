@@ -1,5 +1,6 @@
 """The weekly draft from start to finish, at made-up times."""
 
+import random
 import threading
 import time
 from collections.abc import Callable
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy.models import (
     Item,
     ItemEffect,
+    ItemSet,
     Match,
     MatchCandidate,
     OfferEntry,
@@ -37,6 +39,7 @@ from dl_fantasy.models import (
     UserTeamPlayer,
     Week,
 )
+from dl_fantasy.models.scoring import ITEM_PRICES
 from dl_fantasy.routers.items import delete_item
 from dl_fantasy.routers.tournaments import delete_tournament
 from dl_fantasy.services import weeks
@@ -146,10 +149,14 @@ class Night:
             _add_match(db, last, teams[0], teams[2], winner=teams[2])
             _add_match(db, last, teams[0], teams[2], winner=teams[2], stats=False)
             self.events[region] = _add_event(db, region, 2, starts_at, teams[:known])
+        item_set = ItemSet(name="Default", is_active=True)
+        db.add(item_set)
+        db.flush()
         db.add_all(
             [
-                Item(name="Cheap", price=800),
+                Item(item_set_id=item_set.id, name="Cheap", price=800),
                 Item(
+                    item_set_id=item_set.id,
                     name="Double",
                     price=1600,
                     effects=[ItemEffect(stat=Stat.KILLS, multiplier=2.0)],
@@ -246,6 +253,49 @@ def test_prices_are_last_weeks_games_plus_items(db: Session, night: Night):
             assert entry["price"] == pool.prices[entry["player_id"]] + sum(
                 item_prices[i] for i in entry["item_ids"]
             )
+
+
+def test_better_items_are_rarer_on_players_with_more_games():
+    items = [
+        Item(id=10 * price + n, price=price)
+        for price in ITEM_PRICES
+        # How many items share a price must not matter.
+        for n in range(8 if price == 800 else 2)
+    ]
+    # Priced for 0 or 1, 2, 3, 4 and 6 games.
+    pool = offers.Pool(
+        prices={1: 800, 2: 1600, 3: 2400, 4: 3200, 6: 4800}, qualifiers={}, items=items
+    )
+    rng = random.Random(1)
+    seen: dict[int, list[int]] = {player_id: [] for player_id in pool.prices}
+    for _ in range(4000):
+        for entry in offers.make_offer(pool, set(), rng=rng):
+            assert entry["player_id"] is not None
+            assert len(set(entry["item_ids"])) == len(entry["item_ids"]) <= 2
+            seen[entry["player_id"]] += entry["item_prices"]
+
+    best = {id_: prices.count(6400) / len(prices) for id_, prices in seen.items()}
+    assert best[1] > best[2] > best[3] > best[4]
+    assert best[1] == pytest.approx(0.4, abs=0.05)
+    assert best[6] == pytest.approx(best[4], abs=0.03)
+
+
+def test_players_get_items_that_still_fit():
+    """Instead of drawing an expensive one and leaving it out."""
+    items = [Item(id=price, price=price) for price in ITEM_PRICES]
+    pool = offers.Pool(prices={1: 800}, qualifiers={}, items=items)
+    rng = random.Random(1)
+    made = [offers.make_offer(pool, set(), 2400, rng)[0] for _ in range(2000)]
+    assert max(entry["price"] for entry in made) == 2400
+    # Only those who were to have no items at all: one in three.
+    empty = sum(not entry["item_ids"] for entry in made) / len(made)
+    assert empty == pytest.approx(1 / 3, abs=0.04)
+
+
+def test_every_item_price_has_odds():
+    for odds in offers.ITEM_ODDS.values():
+        assert set(odds) == set(ITEM_PRICES)
+        assert sum(odds.values()) == 100
 
 
 def test_offers_explain_their_prices(
@@ -612,6 +662,14 @@ def test_admin_changes_a_scored_team(
     assert admin_client.get("/api/weeks").json()[0]["outdated"]
     assert not admin_client.post(score).json()["outdated"]
     assert _admin_draft(admin_client)["score"] == 30
+
+    # As if it was scored before denies were tracked.
+    saved = db.scalars(select(UserScore)).one()
+    (entry,) = saved.breakdown["players"]
+    stats = {k: v for k, v in entry["stats"].items() if k != "denies"}
+    saved.breakdown = {"players": [{**entry, "stats": stats}]}
+    db.commit()
+    assert not admin_client.get("/api/weeks").json()[0]["outdated"]
     # An empty team has no score to correct.
     admin_client.delete(second)
     assert _admin_draft(admin_client)["score"] is None
@@ -1578,6 +1636,35 @@ def test_deleted_item_lowers_the_price(
     for shown in _draft(user_client)["offer"]:
         assert shown["price"] == 2400
         assert [p["price"] for p in shown["price_parts"]] == [1600, 800]
+
+
+def test_only_the_active_set_is_offered(
+    user_client, admin_client, db: Session, night: Night
+):
+    _draft(user_client)
+    player = night.teams[Region.EU][0].players[0]
+    _set_offer(db, {"player_id": player.id, "item_ids": [1, 2]})
+    entry = {"name": "New", "price": 800, "effects": []}
+    created = admin_client.post(
+        "/api/item-sets", json={"name": "Second", "items": [entry]}
+    ).json()
+    pool = offers.build_pool(db, weeks.plans(db)[-1])
+    assert [item.name for item in pool.items] == ["Cheap", "Double"]
+
+    admin_client.post(f"/api/item-sets/{created['id']}/activate")
+
+    db.expire_all()
+    pool = offers.build_pool(db, weeks.plans(db)[-1])
+    assert [item.name for item in pool.items] == ["New"]
+    # Players on offer or drafted keep what they have, until the set is deleted.
+    (shown,) = _draft(user_client)["offer"]
+    assert [item["name"] for item in shown["items"]] == ["Cheap", "Double"]
+    drafted = _pick(user_client, _draft(user_client))["team"]["players"][0]
+    assert [item["name"] for item in drafted["items"]] == ["Cheap", "Double"]
+
+    assert admin_client.delete("/api/item-sets/1").status_code == 204
+    (drafted,) = _draft(user_client)["team"]["players"]
+    assert drafted["items"] == []
 
 
 def test_simultaneous_picks_take_one_player(

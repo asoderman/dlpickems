@@ -17,6 +17,7 @@ from dl_fantasy.routers import (
     demo,
     draft,
     drafts,
+    item_sets,
     items,
     leaderboards,
     matches,
@@ -89,6 +90,7 @@ api.include_router(tournaments.router)
 api.include_router(user_teams.router)
 api.include_router(scoring_schemes.router)
 api.include_router(items.router)
+api.include_router(item_sets.router)
 api.include_router(scores.router)
 api.include_router(weeks.router)
 api.include_router(leaderboards.router)

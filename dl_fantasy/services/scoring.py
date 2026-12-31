@@ -11,7 +11,7 @@ each item's multiplier, then shifted by the item's additive per-unit points:
     point_value = scheme.points[stat] * product(multipliers) + sum(add_points)
     points      = units(stat, raw) * point_value
 
-Heavy stats (damage/healing/net worth) are divided by ``HEAVY_DIVISOR`` first,
+Heavy stats (``HEAVY_STATS``, such as damage) are divided by ``HEAVY_DIVISOR`` first,
 so a scheme value of "1" means "1 point per 1k".
 """
 
@@ -75,13 +75,8 @@ def effective_point_value(
 
 # The PlayerMatchStats column that holds each stat's raw value (most match the
 # Stat value, but damage is stored as ``player_damage``).
-STAT_ATTRIBUTE: dict[Stat, str] = {
-    Stat.KILLS: "kills",
-    Stat.DEATHS: "deaths",
-    Stat.ASSISTS: "assists",
-    Stat.DAMAGE: "player_damage",
-    Stat.HEALING: "healing",
-    Stat.NET_WORTH: "net_worth",
+STAT_ATTRIBUTE: dict[Stat, str] = {stat: stat.value for stat in Stat} | {
+    Stat.DAMAGE: "player_damage"
 }
 
 
@@ -242,8 +237,10 @@ def is_outdated(db: Session, week: Week, plan: WeekPlan) -> bool:
         for score in scores
     ):
         return True
+    # Stats that weren't tracked yet when the week was scored don't count.
     return any(
-        aggregate_stats(current.get(entry["player_id"], [])) != entry["stats"]
+        entry["stats"].items()
+        - aggregate_stats(current.get(entry["player_id"], [])).items()
         for score in scores
         for entry in score.breakdown.get("players", [])
     )
