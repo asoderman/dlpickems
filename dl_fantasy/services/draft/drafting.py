@@ -75,12 +75,14 @@ def _next_offer(team: UserTeam, pool: Pool) -> None:
         _set_offer(team, offer)
 
 
-def _is_available(entry: OfferEntry, pool: Pool) -> bool:
+def _is_available(entry: OfferEntry, pool: Pool, team: UserTeam) -> bool:
     # A qualifying player stays available: once the team is known, whoever drafts
     # them gets one of its players at once.
     if entry["player_id"] is None:
         return entry["qualifier_id"] in pool.tournament_ids
-    return entry["player_id"] in pool.prices
+    drafted = drafted_ids(team)
+    replacing = pool.without_replaced(drafted) - drafted
+    return entry["player_id"] in pool.prices.keys() - replacing
 
 
 def _add(db: Session, team: UserTeam, entry: OfferEntry) -> None:
@@ -124,7 +126,7 @@ def get_draft(db: Session, user_id: int) -> schemas.Draft:
     team = _start_team(db, user_id, plan)
     if not team.autofilled and len(team.roster) < MAX_TEAM_SIZE:
         pool = build_pool(db, plan)
-        if not team.offer or not all(_is_available(e, pool) for e in team.offer):
+        if not team.offer or not all(_is_available(e, pool, team) for e in team.offer):
             _next_offer(team, pool)
             try:
                 db.commit()
@@ -187,7 +189,7 @@ def accept(db: Session, user_id: int, offer_id: int, choice: int) -> schemas.Dra
         if not 0 <= choice < len(team.offer):
             raise DraftError("Player is not part of this offer")
         entry = team.offer[choice]
-        if not _is_available(entry, pool):
+        if not _is_available(entry, pool, team):
             raise DraftError("This player is no longer taking part this week")
         if entry["player_id"] in drafted_ids(team):
             raise DraftError("This player is already on your team")

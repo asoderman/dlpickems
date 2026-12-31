@@ -17,6 +17,39 @@ export type Player = {
   account_id: number | null
 }
 
+/** Someone who is out, who plays instead, or both. */
+export type StandIn = {
+  id: number
+  team: TeamSummary
+  absent: PlayerSummary | null
+  player: PlayerSummary | null
+  starts_at: string
+  /** Null is until further notice. */
+  ends_at: string | null
+  status: 'upcoming' | 'current' | 'past'
+}
+
+/** Who else played for a team, latest first. */
+export type TeamHistory = {
+  past_players: {
+    player: PlayerSummary
+    /** Null when it isn't known. */
+    since: string | null
+    until: string
+  }[]
+  stand_ins: StandIn[]
+}
+
+/** A time a player was on a team, or stood in for it. */
+export type PlayerSpell = {
+  team: TeamSummary
+  since: string | null
+  until: string | null
+  stand_in: boolean
+  /** Whom they replaced, if anyone. */
+  replaced: PlayerSummary | null
+}
+
 export type TeamDetails = {
   region: Region | null
   deadfrag_url: string | null
@@ -81,6 +114,8 @@ export type TestPlayerScore = {
   /** The points without items. */
   base_total: number
   item_points: ItemPoints[]
+  /** Who played some of the matches for them. */
+  stand_ins: (PlayerSummary & { games: number })[]
 }
 
 /** What an item added to a player's points, or cost them. */
@@ -127,10 +162,10 @@ export type UserResult = {
 /**
  * How a drafted player's points came about. Weeks scored before items were broken
  * down lack `base_total` and `item_points`, and those scored before games were
- * counted lack `games`.
+ * counted lack `games`. `stand_ins` is newer still.
  */
 export type PlayerBreakdown = Pick<TestPlayerScore, 'stats' | 'points' | 'total'> &
-  Partial<Pick<TestPlayerScore, 'base_total' | 'item_points' | 'games'>>
+  Partial<Pick<TestPlayerScore, 'base_total' | 'item_points' | 'games' | 'stand_ins'>>
 
 /** How a player did in one match. */
 export type RecentMatch = {
@@ -153,6 +188,8 @@ export type PlayerMatch = RecentMatch & {
   opponent: TeamSummary | null
   won: boolean | null
   tournament_name: string | null
+  /** Who played it for them, among the matches a score is made of. */
+  stand_in: PlayerSummary | null
 }
 
 /** The matches a player's score of one week is made of, newest first. */

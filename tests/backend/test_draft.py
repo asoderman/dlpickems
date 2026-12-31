@@ -21,8 +21,10 @@ from dl_fantasy.models import (
     ItemSet,
     Match,
     MatchCandidate,
+    MatchParticipant,
     OfferEntry,
     Player,
+    PlayerAccount,
     PlayerMatchStats,
     Region,
     ReviewItem,
@@ -42,7 +44,7 @@ from dl_fantasy.models import (
 from dl_fantasy.models.scoring import ITEM_PRICES
 from dl_fantasy.routers.items import delete_item
 from dl_fantasy.routers.tournaments import delete_tournament
-from dl_fantasy.services import weeks
+from dl_fantasy.services import rosters, scoring, seed, weeks
 from dl_fantasy.services.draft import changes, drafting, offers, qualifiers, user_teams
 from dl_fantasy.services.sync import schedule
 
@@ -1808,3 +1810,693 @@ def test_deleting_a_tournament_while_a_user_sells_its_player(
         assert db.get(Tournament, tournament_id) is None
         # They were paid for the sale only, not refunded as well.
         assert db.scalars(select(UserTeam)).one().souls == 24000
+
+
+# --- Stand-ins ---
+
+
+def _stats_for(db: Session, match: Match, player: Player, kills: int) -> None:
+    db.add(PlayerMatchStats(player_id=player.id, match_id=match.id, kills=kills))
+    db.commit()
+
+
+def _out(
+    admin: TestClient, absent: Player | None, player: Player | None, **more: Any
+) -> dict[str, Any]:
+    """Out for this week's European Night Shift."""
+    team = more.pop("team", None) or (absent.team if absent else None)
+    payload = {
+        "team_id": team.id,
+        "absent_id": None if absent is None else absent.id,
+        "player_id": None if player is None else player.id,
+        "starts_at": EU_START.isoformat(),
+        "ends_at": (EU_START + LENGTH).isoformat(),
+        **more,
+    }
+    response = admin.post("/api/stand-ins", json=payload)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _spare(db: Session, name: str = "Spare") -> Player:
+    player = Player(name=name)
+    db.add(player)
+    db.commit()
+    return player
+
+
+def _pool(db: Session) -> offers.Pool:
+    plan = weeks.current(db, weeks.now())
+    assert plan is not None
+    return offers.build_pool(db, plan)
+
+
+def test_stand_in_is_offered_instead_and_the_absent_player_is_kept(
+    user_client, admin_client, db: Session, night: Night
+):
+    team = night.teams[Region.EU][0]
+    absent, spare = team.players[0], _spare(db)
+    _draft(user_client)
+    _set_offer(db, {"player_id": absent.id, "price": 4000})
+    _pick(user_client, _draft(user_client))
+
+    entry = _out(admin_client, absent, spare)
+    assert (entry["status"], entry["player"]["name"]) == ("upcoming", "Spare")
+
+    prices = _pool(db).prices
+    assert absent.id not in prices and prices[spare.id] == 800
+    draft = _draft(user_client)
+    assert [p["id"] for p in draft["team"]["players"]] == [absent.id]
+    assert draft["souls"] == 20000
+
+    # The stand-in's points are theirs already.
+    pool = _pool(db)
+    for _ in range(30):
+        offered = offers.random_fill(pool, {absent.id}, 100)
+        assert spare.id not in {e["player_id"] for e in offered}
+    _set_offer(db, {"player_id": spare.id})
+    offer = _draft(user_client)["offer"]
+    assert offer and spare.id not in {p["id"] for p in offer}
+
+
+def test_offered_stand_in_shows_the_team_they_play_for(
+    user_client, admin_client, db: Session, night: Night
+):
+    team = night.teams[Region.EU][0]
+    spare = _spare(db)
+    _out(admin_client, team.players[0], spare)
+    _draft(user_client)
+    _set_offer(db, {"player_id": spare.id})
+    draft = _draft(user_client)
+    assert draft["offer"][0]["team_id"] == team.id
+    assert _pick(user_client, draft)["team"]["players"][0]["team_id"] == team.id
+
+
+@pytest.mark.parametrize("change", ["delete", "replace"])
+def test_drafted_stand_in_who_no_longer_plays_is_refunded(
+    user_client, admin_client, db: Session, night: Night, change: str
+):
+    spare, other = _spare(db), _spare(db, "Other")
+    entry = _out(admin_client, night.teams[Region.EU][0].players[0], spare)
+    _draft(user_client)
+    _set_offer(db, {"player_id": spare.id, "price": 4000})
+    _pick(user_client, _draft(user_client))
+
+    url = f"/api/stand-ins/{entry['id']}"
+    if change == "delete":
+        assert admin_client.delete(url).status_code == 204
+    else:
+        response = admin_client.patch(url, json={"player_id": other.id})
+        assert response.json()["player"]["name"] == "Other"
+
+    draft = _draft(user_client)
+    assert (draft["souls"], draft["team"]["players"]) == (24000, [])
+
+
+def test_only_events_that_start_in_the_period_count(
+    admin_client, db: Session, night: Night
+):
+    absent = night.teams[Region.EU][0].players[0]
+    entry = _out(admin_client, absent, None)
+    url = f"/api/stand-ins/{entry['id']}"
+    later = (EU_START + timedelta(seconds=1)).isoformat()
+    before = (EU_START - timedelta(days=9)).isoformat()
+
+    def is_out(**changes: str | None) -> bool:
+        response = admin_client.patch(url, json=changes)
+        assert response.status_code == 200, response.text
+        return absent.id not in _pool(db).prices
+
+    assert is_out()
+    assert not is_out(starts_at=later)
+    # The end itself doesn't count, and without one it goes on.
+    assert not is_out(starts_at=before, ends_at=EU_START.isoformat())
+    assert is_out(ends_at=later)
+    assert is_out(ends_at=None)
+
+
+def test_points_of_the_stand_in_count_for_missed_matches(
+    user_client, admin_client, client, db: Session, clock: Clock, night: Night
+):
+    teams = night.teams[Region.EU]
+    absent, spare = teams[0].players[0], _spare(db)
+    _draft(user_client)
+    _set_offer(db, {"player_id": absent.id, "item_ids": [2]})
+    team_id = _pick(user_client, _draft(user_client))["team"]["id"]
+    clock.at = AFTER
+    tournament = night.events[Region.EU]
+    played = _add_match(db, tournament, teams[0], teams[1], stats=False)
+    missed = _add_match(db, tournament, teams[0], teams[2], stats=False)
+    elsewhere = _add_match(db, tournament, teams[1], teams[2], stats=False)
+    _stats_for(db, played, absent, 1)
+    # In the first match both played, so only the absent player's own kill counts.
+    _stats_for(db, played, spare, 100)
+    _stats_for(db, missed, spare, 7)
+    _stats_for(db, elsewhere, spare, 100)
+    week = admin_client.get("/api/weeks").json()[0]
+    score = f"/api/weeks/{week['starts_on']}/score"
+
+    def scored() -> dict[str, Any]:
+        (row,) = client.get(f"/api/user-teams/{team_id}").json()["breakdown"]
+        return row
+
+    assert admin_client.post(score).json()["outdated"] is False
+    # Kills give 3 points, and the item doubles them.
+    assert (scored()["total"], scored()["stand_ins"]) == (6, [])
+
+    # Recorded after the lock: nobody is paid back, and scoring again adds the points.
+    _out(admin_client, absent, spare)
+    assert admin_client.get("/api/weeks").json()[0]["outdated"] is True
+    assert admin_client.post(score).json()["outdated"] is False
+    row = scored()
+    assert (row["total"], row["games"]) == (48, 2)
+    assert row["stand_ins"] == [{"id": spare.id, "name": "Spare", "games": 1}]
+
+    url = f"/api/players/{absent.id}/weeks/{week['starts_on']}"
+    matches = client.get(url).json()["matches"]
+    assert {
+        m["match_id"]: m["stand_in"] and m["stand_in"]["name"] for m in matches
+    } == {played.id: None, missed.id: "Spare"}
+
+
+def test_missing_without_a_stand_in_scores_nothing_and_is_not_refunded(
+    user_client, admin_client, db: Session, clock: Clock, night: Night
+):
+    absent = night.teams[Region.EU][0].players[0]
+    _draft(user_client)
+    _set_offer(db, {"player_id": absent.id, "price": 4000})
+    _pick(user_client, _draft(user_client))
+    _out(admin_client, absent, None)
+    draft = _draft(user_client)
+    assert (draft["souls"], len(draft["team"]["players"])) == (20000, 1)
+
+
+def test_leaving_the_team_still_refunds_someone_who_is_out(
+    user_client, admin_client, db: Session, night: Night
+):
+    absent = night.teams[Region.EU][0].players[0]
+    _draft(user_client)
+    _set_offer(db, {"player_id": absent.id, "price": 4000})
+    _pick(user_client, _draft(user_client))
+    _out(admin_client, absent, None)
+    response = admin_client.patch(
+        f"/api/players/{absent.id}",
+        json={"team_id": None, "team_since": "2026-12-01T00:00:00Z"},
+    )
+    assert response.status_code == 200
+    assert _draft(user_client)["souls"] == 24000
+
+
+def test_qualifying_player_who_is_out_is_not_picked(
+    user_client, admin_client, db: Session, early: Night
+):
+    eu = early.events[Region.EU]
+    team = early.teams[Region.EU][2]
+    # Everyone but one is out, so there is one to get.
+    for player in team.players[1:]:
+        _out(admin_client, player, None)
+    _draft(user_client)
+    known = [team.id for team in early.teams[Region.EU][:2]]
+    _set_offer(db, {"qualifier_id": eu.id, "known_team_ids": known})
+    _pick(user_client, _draft(user_client))
+    admin_client.patch(f"/api/tournaments/{eu.id}", json={"add_team_ids": [team.id]})
+    (drafted,) = _draft(user_client)["team"]["players"]
+    assert drafted["id"] == team.players[0].id
+
+    # Being out as well doesn't take them away.
+    _out(admin_client, team.players[0], None)
+    (drafted,) = _draft(user_client)["team"]["players"]
+    assert drafted["id"] == team.players[0].id
+
+
+def test_contradicting_entries_are_refused(admin_client, db: Session, night: Night):
+    team, other = night.teams[Region.EU][:2]
+    absent, spare = team.players[0], _spare(db)
+    base = {"team_id": team.id, "starts_at": EU_START.isoformat()}
+
+    def refused(**payload: Any) -> str:
+        response = admin_client.post("/api/stand-ins", json=base | payload)
+        assert response.status_code == 400, response.text
+        return response.json()["detail"]
+
+    assert "Choose who" in refused()
+    assert "themselves" in refused(absent_id=absent.id, player_id=absent.id)
+    assert "after the start" in refused(
+        absent_id=absent.id, ends_at=EU_START.isoformat()
+    )
+    assert "isn't on this team" in refused(absent_id=other.players[0].id)
+    _out(admin_client, absent, spare)
+    assert "already has an entry" in refused(absent_id=absent.id)
+    assert "already has an entry" in refused(
+        absent_id=team.players[1].id, player_id=spare.id
+    )
+    # Right after the first one ends is fine.
+    end = (EU_START + LENGTH).isoformat()
+    _out(admin_client, absent, spare, starts_at=end, ends_at=None)
+    assert (
+        admin_client.post(
+            "/api/stand-ins", json={**base, "team_id": 9999, "absent_id": absent.id}
+        ).status_code
+        == 404
+    )
+
+
+def test_deleting_players_and_teams_cleans_up_entries(
+    admin_client, client, db: Session, night: Night
+):
+    idle = Team(name="Idle", players=[Player(name="A"), Player(name="B")])
+    db.add(idle)
+    db.commit()
+    a, b = idle.players
+    spare = _spare(db)
+    first = _out(admin_client, a, spare)
+    second = _out(admin_client, b, None)
+
+    assert admin_client.delete(f"/api/players/{spare.id}").status_code == 204
+    entries = {row["id"]: row for row in client.get("/api/stand-ins").json()}
+    assert entries[first["id"]]["player"] is None
+    assert admin_client.delete(f"/api/players/{b.id}").status_code == 204
+    assert second["id"] not in {r["id"] for r in client.get("/api/stand-ins").json()}
+    assert admin_client.delete(f"/api/teams/{idle.id}").status_code == 204
+    assert client.get("/api/stand-ins").json() == []
+
+
+def test_unrecorded_absences(admin_client, db: Session, night: Night):
+    teams = night.teams[Region.EU]
+    absent, spare = teams[0].players[0], _spare(db)
+    match = _add_match(db, night.events[Region.EU], teams[0], teams[1], stats=False)
+    lineup = [(p, 0) for p in teams[0].players[1:]] + [(p, 1) for p in teams[1].players]
+    rows = [(p.id, side) for p, side in [*lineup, (spare, 0)]] + [(None, 0)]
+    for account_id, (player_id, side) in enumerate(rows, start=1):
+        db.add(
+            MatchParticipant(
+                match_id=match.id, account_id=account_id, side=side, player_id=player_id
+            )
+        )
+    db.commit()
+
+    (row,) = admin_client.get("/api/stand-ins/unrecorded").json()
+    assert row["team"]["name"] == teams[0].name
+    assert [p["id"] for p in row["missing"]] == [absent.id]
+    assert [p["id"] for p in row["extra"]] == [spare.id]
+    assert row["unknown"] == [{"account_id": len(rows), "match_ids": [match.id]}]
+
+    _out(admin_client, absent, spare)
+    assert admin_client.get("/api/stand-ins/unrecorded").json() == []
+
+
+def test_demo_only_offers_players_who_played(
+    client: TestClient, admin_client, db: Session, night: Night
+):
+    eu = night.teams[Region.EU]
+    last = db.scalar(select(Match).where(Match.team1_id == eu[0].id))
+    assert last is not None and last.tournament_id is not None
+    absent, spare = eu[1].players[0], _spare(db)
+    # They were replaced, though nobody recorded it.
+    row = db.scalar(
+        select(PlayerMatchStats).where(PlayerMatchStats.player_id == absent.id)
+    )
+    assert row is not None
+    row.player_id = spare.id
+    row.kills = 7
+    bench = Player(name="Bench", team_id=eu[0].id)
+    db.add(bench)
+    db.commit()
+
+    def drafted() -> set[int]:
+        plan = weeks.with_results(db, weeks.now())[0]
+        return set(offers.build_past_pool(db, plan).prices)
+
+    assert spare.id in drafted()
+    assert not {absent.id, bench.id} & drafted()
+    lineup = {"players": [{"player_id": absent.id}]}
+
+    def score() -> dict[str, Any]:
+        response = client.post("/api/demo/score", json=lineup)
+        assert response.status_code == 200, response.text
+        return response.json()["players"][0]
+
+    assert score()["total"] == 0
+    start = EU_START - timedelta(days=7)
+    _out(
+        admin_client,
+        absent,
+        spare,
+        starts_at=start.isoformat(),
+        ends_at=(start + LENGTH).isoformat(),
+    )
+    assert spare.id in drafted() and absent.id not in drafted()
+    assert score()["total"] == 21
+    assert score()["stand_ins"][0]["name"] == "Spare"
+
+
+def test_history_of_teams_and_players(admin_client, client, db: Session, night: Night):
+    old, new = night.teams[Region.EU][:2]
+    mover, spare = old.players[0], _spare(db)
+    moved = datetime(2026, 12, 20, tzinfo=UTC)
+    admin_client.patch(
+        f"/api/players/{mover.id}",
+        json={"team_id": new.id, "team_since": moved.isoformat()},
+    )
+    _out(admin_client, old.players[1], spare)
+
+    history = client.get(f"/api/teams/{old.id}/history").json()
+    (past,) = history["past_players"]
+    assert (past["player"]["id"], past["since"]) == (mover.id, None)
+    assert datetime.fromisoformat(past["until"]) == moved
+    assert [r["player"]["name"] for r in history["stand_ins"]] == ["Spare"]
+    assert client.get(f"/api/teams/{new.id}/history").json()["past_players"] == []
+
+    spells = client.get(f"/api/players/{mover.id}/history").json()
+    assert [(s["team"]["id"], s["until"] is None) for s in spells] == [
+        (new.id, True),
+        (old.id, False),
+    ]
+    (spell,) = client.get(f"/api/players/{spare.id}/history").json()
+    assert spell["stand_in"] and spell["replaced"]["id"] == old.players[1].id
+
+
+def test_undoing_roster_moves(user_client, admin_client, db: Session, night: Night):
+    old, new = night.teams[Region.EU][:2]
+    idle = Team(name="Idle")
+    db.add(idle)
+    db.commit()
+    player = old.players[0]
+    for team, day in ((new, 20), (idle, 21)):
+        response = admin_client.patch(
+            f"/api/players/{player.id}",
+            json={"team_id": team.id, "team_since": f"2026-12-{day}T00:00:00Z"},
+        )
+        assert response.status_code == 200
+
+    last, first = admin_client.get("/api/roster-moves").json()
+    assert (last["to_team"]["id"], last["can_undo"]) == (idle.id, True)
+    assert (first["to_team"]["id"], first["can_undo"]) == (new.id, False)
+    assert admin_client.delete(f"/api/roster-moves/{first['id']}").status_code == 409
+    for move, team in ((last, new), (first, old)):
+        assert admin_client.delete(f"/api/roster-moves/{move['id']}").is_success
+        db.expire_all()
+        assert player.team_id == team.id
+    assert admin_client.get("/api/roster-moves").json() == []
+
+
+# Longer than one event.
+WHILE = {"starts_at": "2026-12-25T00:00:00Z", "ends_at": None}
+
+
+def test_games_of_a_drafted_stand_in_count_once(
+    user_client, admin_client, client, db: Session, clock: Clock, night: Night
+):
+    """They could draft both before anyone knew that one would replace the other."""
+    teams = night.teams[Region.EU]
+    absent, other = teams[0].players[0], teams[1].players[0]
+    for player in (absent, other):
+        _draft(user_client)
+        _set_offer(db, {"player_id": player.id})
+        team_id = _pick(user_client, _draft(user_client))["team"]["id"]
+    _out(admin_client, absent, other)
+    assert len(_draft(user_client)["team"]["players"]) == 2
+
+    clock.at = AFTER
+    match = _add_match(db, night.events[Region.EU], teams[0], teams[2], stats=False)
+    _stats_for(db, match, other, 7)
+    week = admin_client.get("/api/weeks").json()[0]
+    scored = admin_client.post(f"/api/weeks/{week['starts_on']}/score").json()
+    assert scored["outdated"] is False
+    rows = client.get(f"/api/user-teams/{team_id}").json()["breakdown"]
+    assert [(r["total"], r["games"], r["stand_ins"]) for r in rows] == [
+        (0, 0, []),
+        (21, 1, []),
+    ]
+
+    scheme = seed.ensure_default_scheme(db)
+    alone, both = scoring.lineup_totals(
+        db, scheme, [[(absent.id, [])], [(absent.id, []), (other.id, [])]], [match.id]
+    )
+    assert alone == both == 21
+
+
+def test_stand_in_is_free_again_once_the_player_changed_teams(
+    admin_client, db: Session, night: Night
+):
+    old, new = night.teams[Region.EU][:2]
+    absent, spare = old.players[0], _spare(db)
+    _out(admin_client, absent, spare, **WHILE)
+    assert spare.id in _pool(db).without_replaced({absent.id})
+    admin_client.patch(
+        f"/api/players/{absent.id}",
+        json={"team_id": new.id, "team_since": "2026-12-28T00:00:00Z"},
+    )
+    pool = _pool(db)
+    assert {spare.id, absent.id} <= pool.prices.keys()
+    assert spare.id not in pool.without_replaced({absent.id})
+
+
+def test_helping_a_team_that_does_not_play_changes_nothing(
+    user_client, admin_client, db: Session, night: Night
+):
+    idle = Team(name="Idle")
+    db.add(idle)
+    db.commit()
+    team = night.teams[Region.EU][0]
+    player = team.players[0]
+    _out(admin_client, None, player, team=idle, **WHILE)
+    assert player.id in _pool(db).prices
+    _draft(user_client)
+    _set_offer(db, {"player_id": player.id})
+    assert _draft(user_client)["offer"][0]["team_id"] == team.id
+
+
+def test_standing_in_elsewhere_leaves_out_the_own_stand_in(
+    admin_client, db: Session, night: Night
+):
+    one, two, three = night.teams[Region.EU]
+    player, spare = one.players[0], _spare(db)
+    _out(admin_client, player, spare)
+    _out(admin_client, None, player, team=two)
+    event = night.events[Region.EU]
+    missed = _add_match(db, event, one, three, stats=False)
+    played = _add_match(db, event, two, three, stats=False)
+    _stats_for(db, missed, spare, 5)
+    _stats_for(db, played, player, 5)
+    loaded = scoring.load_stats_for_matches(db, [missed.id, played.id])
+    assert [row.match_id for row in loaded.rows(player.id, set())] == [played.id]
+    # So whoever has the player can get their stand-in as well.
+    assert spare.id not in _pool(db).without_replaced({player.id})
+
+
+def test_entry_can_be_ended_after_the_player_left(
+    admin_client, db: Session, night: Night
+):
+    absent = night.teams[Region.EU][0].players[0]
+    entry = _out(admin_client, absent, None, **WHILE)
+    admin_client.patch(
+        f"/api/players/{absent.id}",
+        json={"team_id": None, "team_since": WHILE["starts_at"]},
+    )
+    url = f"/api/stand-ins/{entry['id']}"
+    # As the form sends it: everything, also what stays the same.
+    same = {"absent_id": absent.id, "starts_at": WHILE["starts_at"]}
+    ended = admin_client.patch(url, json={**same, "ends_at": "2026-12-30T00:00:00Z"})
+    assert ended.status_code == 200, ended.text
+    moved = admin_client.patch(url, json={"starts_at": "2026-12-26T00:00:00Z"})
+    assert moved.status_code == 400
+
+
+def test_move_from_a_deleted_team_cannot_be_undone(
+    admin_client, db: Session, night: Night
+):
+    gone = Team(name="Gone", players=[Player(name="Z")])
+    db.add(gone)
+    db.commit()
+    assert admin_client.delete(f"/api/teams/{gone.id}").status_code == 204
+    (move,) = admin_client.get("/api/roster-moves").json()
+    assert (move["from_deleted_team"], move["can_undo"]) == (True, False)
+    response = admin_client.delete(f"/api/roster-moves/{move['id']}")
+    assert response.status_code == 409
+    assert "deleted" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("how", ["tournament", "event", "skip"])
+def test_stand_ins_move_along_with_their_event(
+    user_client,
+    admin_client,
+    db: Session,
+    night: Night,
+    how: str,
+):
+    team = night.teams[Region.EU][0]
+    absent, spare = team.players[0], _spare(db)
+    schedule.ensure_schedules(db)
+    following = _add_event(
+        db, Region.EU, 3, EU_START + timedelta(days=7), night.teams[Region.EU]
+    )
+    db.commit()
+    week = {"starts_at": (EU_START + timedelta(days=7)).isoformat()}
+    end = (EU_START + timedelta(days=7) + LENGTH).isoformat()
+    first = _out(admin_client, absent, spare)
+    second = _out(admin_client, absent, spare, **week, ends_at=end)
+    by_hand = _out(admin_client, team.players[1], None, **WHILE)
+    _draft(user_client)
+    _set_offer(db, {"player_id": spare.id, "price": 4000})
+    _pick(user_client, _draft(user_client))
+
+    event = db.scalar(
+        select(TournamentEvent).where(
+            TournamentEvent.tournament_id == night.events[Region.EU].id
+        )
+    )
+    assert event is not None
+    start = EU_START - timedelta(minutes=30)
+    if how == "tournament":
+        response = admin_client.patch(
+            f"/api/tournaments/{event.tournament_id}",
+            json={"starts_at": start.isoformat()},
+        )
+    elif how == "event":
+        response = admin_client.patch(
+            f"/api/review/events/{event.id}", json={"starts_at": start.isoformat()}
+        )
+    else:
+        slot = schedule.get_schedule(db, Region.EU)
+        slot.next_date = date(2027, 1, 20)
+        db.commit()
+        # The route asks for the real time, which may be after these events.
+        schedule.skip_week(db, event, weeks.now())
+        db.commit()
+        response = admin_client.get("/api/stand-ins")
+        start = EU_START + timedelta(days=7)
+    assert response.is_success, response.text
+
+    rows = {r["id"]: r for r in admin_client.get("/api/stand-ins").json()}
+    starts = {id_: datetime.fromisoformat(r["starts_at"]) for id_, r in rows.items()}
+    moved = timedelta(days=14 if how == "skip" else 7)
+    assert starts[first["id"]] == start
+    assert starts[second["id"]] == EU_START + moved
+    assert starts[by_hand["id"]] == datetime(2026, 12, 25, tzinfo=UTC)
+    db.expire_all()
+    for tournament in (event.tournament, following):
+        moved_event = schedule.event_of(db, tournament)
+        assert moved_event is not None
+        lineup = rosters.Lineup(db)
+        assert lineup(spare, moved_event.starts_at, {team.id}) == team.id
+
+
+def _unknown_in_final(db: Session, night: Night) -> tuple[Match, Player]:
+    """Team 0 plays without its first player, and with account 777."""
+    teams = night.teams[Region.EU]
+    match = _add_match(db, night.events[Region.EU], teams[0], teams[1], stats=False)
+    known = [(p.id, 0) for p in teams[0].players[1:]]
+    known += [(p.id, 1) for p in teams[1].players]
+    for account_id, (player_id, side) in enumerate(known, start=1):
+        db.add(PlayerAccount(player_id=player_id, account_id=account_id))
+        db.add(
+            MatchParticipant(
+                match_id=match.id, account_id=account_id, side=side, player_id=player_id
+            )
+        )
+    db.add(MatchParticipant(match_id=match.id, account_id=777, side=0, kills=7))
+    db.commit()
+    return match, teams[0].players[0]
+
+
+def test_stand_in_can_be_added_with_their_account(
+    admin_client, db: Session, night: Night
+):
+    match, absent = _unknown_in_final(db, night)
+    url = "/api/stand-ins/unknown-accounts"
+    (row,) = admin_client.get(url).json()
+    assert row["team_id"] == absent.team_id
+    assert row["unknown"] == [{"account_id": 777, "match_ids": [match.id]}]
+    assert absent.id not in row["played"]
+
+    entry = _out(admin_client, absent, None, new_player_name=" New ", account_id=777)
+    assert entry["player"]["name"] == "New"
+    player = db.get(Player, entry["player"]["id"])
+    assert player is not None
+    assert (player.account_id, player.team_id) == (777, None)
+    # The match they already played counts at once.
+    (stats,) = scoring.load_stats_for_matches(db, [match.id]).rows(absent.id, set())
+    assert stats.kills == 7
+    assert admin_client.get(url).json() == []
+
+
+def test_account_can_be_linked_to_a_stand_in_who_was_saved_before(
+    admin_client, db: Session, night: Night
+):
+    match, absent = _unknown_in_final(db, night)
+    spare = _spare(db)
+    entry = _out(admin_client, absent, spare)
+    assert not scoring.load_stats_for_matches(db, [match.id]).rows(absent.id, set())
+    # Recorded, but the account still shows up as unknown.
+    assert len(admin_client.get("/api/stand-ins/unknown-accounts").json()) == 1
+    missed = admin_client.get("/api/stand-ins/unrecorded").json()
+    assert spare.id not in {p["id"] for row in missed for p in row["missing"]}
+
+    response = admin_client.patch(
+        f"/api/stand-ins/{entry['id']}", json={"account_id": 777}
+    )
+
+    assert response.status_code == 200, response.text
+    db.expire_all()
+    assert spare.account_id == 777
+    assert scoring.load_stats_for_matches(db, [match.id]).rows(absent.id, set())
+
+
+def test_refused_stand_ins_add_no_players_or_accounts(
+    admin_client, db: Session, night: Night
+):
+    _, absent = _unknown_in_final(db, night)
+    _spare(db)
+    base = {
+        "team_id": absent.team_id,
+        "absent_id": absent.id,
+        "starts_at": EU_START.isoformat(),
+    }
+    for payload, status, detail in (
+        ({"new_player_name": "sPARE"}, 409, "called Spare"),
+        ({"new_player_name": "New", "account_id": 1}, 409, "already assigned"),
+        ({"account_id": 777}, 400, "Choose who stands in"),
+        (
+            {"new_player_name": "New", "ends_at": "2026-01-01T00:00:00Z"},
+            400,
+            "after the start",
+        ),
+    ):
+        response = admin_client.post("/api/stand-ins", json=base | payload)
+        assert response.status_code == status, response.text
+        assert detail in response.json()["detail"]
+    db.expire_all()
+    assert db.scalar(select(Player.id).where(Player.name == "New")) is None
+    assert admin_client.get("/api/stand-ins").json() == []
+
+
+def test_new_player_can_replace_the_stand_in_when_nobody_is_out(
+    admin_client, db: Session, night: Night
+):
+    team = night.teams[Region.EU][0]
+    entry = _out(admin_client, None, _spare(db), team=team)
+    response = admin_client.patch(
+        f"/api/stand-ins/{entry['id']}",
+        json={"absent_id": None, "player_id": None, "new_player_name": "New"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["player"]["name"] == "New"
+
+
+@pytest.mark.parametrize("name", ["Ärger", "äRGER"])
+def test_new_stand_in_with_a_taken_name_is_refused(
+    admin_client, db: Session, night: Night, name: str
+):
+    db.add(Player(name="Ärger"))
+    db.commit()
+    response = admin_client.post(
+        "/api/stand-ins",
+        json={
+            "team_id": night.teams[Region.EU][0].id,
+            "new_player_name": name,
+            "starts_at": EU_START.isoformat(),
+        },
+    )
+    assert response.status_code == 409
+    assert "called Ärger" in response.json()["detail"]

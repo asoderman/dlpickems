@@ -3,7 +3,9 @@ import {
   formatChange,
   formatDuration,
   formatEasternTime,
+  formatDate,
   formatPercentile,
+  formatPeriod,
   formatRank,
 } from './format'
 import { formatRecord } from './record'
@@ -16,6 +18,16 @@ test('Eastern time names the zone, which changes in summer', () => {
 test('a duration has two digits for the seconds', () => {
   expect(formatDuration(2050)).toBe('34:10')
   expect(formatDuration(61)).toBe('1:01')
+})
+
+test('a period can have unknown and open ends', () => {
+  const [from, to] = ['2026-12-02T12:00:00Z', '2026-12-09T12:00:00Z']
+  expect(formatPeriod(null, null)).toBe('')
+  expect(formatPeriod(null, to)).toBe(`Until ${formatDate(to)}`)
+  expect(formatPeriod(from, null)).toBe(`Since ${formatDate(from)}`)
+  expect(formatPeriod('2099-01-01T12:00:00Z', null)).toMatch(/^From /)
+  expect(formatPeriod(from, to)).toBe(`${formatDate(from)} – ${formatDate(to)}`)
+  expect(formatPeriod(from, '2026-12-02T13:00:00Z')).toBe(formatDate(from))
 })
 
 test('ranks are ordinals', () => {

@@ -1,10 +1,17 @@
 import re
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Annotated, Any, ClassVar, Literal
 from urllib.parse import urlsplit
 from zoneinfo import available_timezones
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
 
 from dl_fantasy.models import ITEM_PRICES, Region, Stat, UserRole
 from dl_fantasy.models.match import Match as MatchModel
@@ -288,6 +295,126 @@ class Team(BaseModel):
     players: list[PlayerSummary] = Field(default_factory=list)
 
 
+class StandInStatus(StrEnum):
+    UPCOMING = "upcoming"
+    CURRENT = "current"
+    PAST = "past"
+
+
+class StandIn(BaseModel):
+    """A player who is out, who plays instead, or both."""
+
+    id: int
+    team: TeamSummary
+    absent: PlayerSummary | None
+    player: PlayerSummary | None
+    starts_at: datetime
+    # Null is until further notice.
+    ends_at: datetime | None
+    status: StandInStatus
+
+
+class StandInPlayer(BaseModel):
+    """What can be done about who stands in, together with saving the entry."""
+
+    # Adds a player without a team, instead of choosing one with ``player_id``.
+    new_player_name: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)
+        ]
+        | None
+    ) = None
+    # Linked to the stand-in for good. As in PlayerCreate, a profile URL wins.
+    account_id: AccountId | None = None
+    steam_profile_url: str | None = None
+
+
+class StandInCreate(StandInPlayer):
+    team_id: Int32
+    absent_id: Int32 | None = None
+    player_id: Int32 | None = None
+    starts_at: UtcTime
+    ends_at: UtcTime | None = None
+
+
+class StandInPatch(StandInPlayer):
+    """Only the fields in the request change; an explicit ``null`` clears one."""
+
+    absent_id: Int32 | None = None
+    player_id: Int32 | None = None
+    starts_at: UtcTime | None = None
+    ends_at: UtcTime | None = None
+
+
+class UnknownAccount(BaseModel):
+    account_id: int
+    match_ids: list[int]
+
+
+class UnknownAccounts(BaseModel):
+    """Accounts without a player that played for a team in one event."""
+
+    team_id: int
+    # When the event started, which is what an entry has to cover.
+    starts_at: datetime
+    unknown: list[UnknownAccount]
+    # The players who are known to have played for the team there.
+    played: list[int]
+
+
+class Absence(BaseModel):
+    """Players who missed an event their team played, without an entry saying so."""
+
+    tournament_id: int
+    tournament_name: str
+    starts_at: datetime
+    ends_at: datetime
+    team: TeamSummary
+    missing: list[PlayerSummary]
+    # Played for the team without being on it.
+    extra: list[PlayerSummary]
+    unknown: list[UnknownAccount]
+
+
+class RosterMove(BaseModel):
+    id: int
+    player: PlayerSummary
+    # Null for no team.
+    from_team: TeamSummary | None
+    to_team: TeamSummary | None
+    # They came from a team that was deleted since.
+    from_deleted_team: bool
+    effective_at: datetime
+    # Only the latest move of a player, unless its old team was deleted.
+    can_undo: bool
+
+
+class PastPlayer(BaseModel):
+    player: PlayerSummary
+    # Null when it isn't known.
+    since: datetime | None
+    until: datetime
+
+
+class TeamHistory(BaseModel):
+    """Who else played for a team."""
+
+    # Latest first.
+    past_players: list[PastPlayer]
+    stand_ins: list[StandIn]
+
+
+class PlayerSpell(BaseModel):
+    """A time a player was on a team, or stood in for it."""
+
+    team: TeamSummary
+    since: datetime | None
+    until: datetime | None
+    stand_in: bool
+    # Whom they replaced, if anyone.
+    replaced: PlayerSummary | None = None
+
+
 class RecentMatch(BaseModel):
     """How a player did in one match, as shown when drafting them."""
 
@@ -311,6 +438,8 @@ class PlayerMatch(RecentMatch):
     opponent: TeamSummary | None
     won: bool | None
     tournament_name: str | None
+    # Who played it for them, among the matches a score is made of.
+    stand_in: PlayerSummary | None = None
 
 
 class PlayerWeek(BaseModel):
@@ -757,6 +886,11 @@ class ItemPoints(BaseModel):
     points: float
 
 
+class StandInGames(PlayerSummary):
+    # How many of the matches they played.
+    games: int
+
+
 class TestPlayerScore(BaseModel):
     player_id: int
     player_name: str
@@ -769,6 +903,8 @@ class TestPlayerScore(BaseModel):
     # The points without items.
     base_total: float
     item_points: list[ItemPoints] = Field(default_factory=list)
+    # Who played some of these matches for them.
+    stand_ins: list[StandInGames] = Field(default_factory=list)
 
 
 class TestScoreResult(BaseModel):

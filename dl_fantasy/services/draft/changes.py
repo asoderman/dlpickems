@@ -3,29 +3,50 @@
 This includes references no foreign key covers (see ``services/deletion``).
 """
 
+from collections.abc import Iterable
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from dl_fantasy.models import Item, OfferEntry, Player, UserTeam, UserTeamPlayer
-from dl_fantasy.services import weeks
+from dl_fantasy.models import (
+    Item,
+    OfferEntry,
+    Player,
+    StandIn,
+    TournamentEvent,
+    UserTeam,
+    UserTeamPlayer,
+)
+from dl_fantasy.services import stand_ins, weeks
 from dl_fantasy.services.draft import qualifiers
 from dl_fantasy.services.draft.offers import MIN_PRICE, build_pool
 from dl_fantasy.services.draft.user_teams import take_back
-from dl_fantasy.services.rosters import TeamHistory
+from dl_fantasy.services.rosters import Lineup
 
 
 def drop_absent_players(db: Session, player_ids: set[int]) -> None:
     """After players or their teams changed: drop those who no longer play.
 
     Users are paid back, or get another qualifying player in place of one. Only until
-    the week locks: after that they couldn't draft anyone else.
+    the week locks: after that they couldn't draft anyone else. Players who are out
+    while their team plays stay, for the points of their stand-in.
     """
     at = weeks.now()
+    lineup = Lineup(db)
+    players = db.scalars(select(Player).where(Player.id.in_(player_ids))).all()
     for plan in weeks.plans(db):
         week = weeks.find(db, plan) if plan.locks_at > at else None
         if week is None:
             continue
-        absent = player_ids - build_pool(db, plan).prices.keys()
+        known = weeks.team_ids(db, plan)
+        on_roster = {
+            player.id
+            for event in plan.events
+            for player in players
+            if lineup.roster(player, event.starts_at) in known[event.tournament_id]
+        }
+        absent = player_ids - build_pool(db, plan).prices.keys() - on_roster
         rows = db.scalars(
             select(UserTeamPlayer)
             .join(UserTeam)
@@ -41,6 +62,24 @@ def drop_absent_players(db: Session, player_ids: set[int]) -> None:
             qualifiers.resolve(db, tournament_id)
 
 
+def events_moved(
+    db: Session, moved: Iterable[tuple[TournamentEvent, datetime, datetime]]
+) -> None:
+    """After events got other times: keep their stand-ins, and pay back any who aren't.
+
+    ``moved`` has each event with its old start and end.
+    """
+    stand_ins.follow_events(db, moved)
+    involved = {
+        id_
+        for pair in db.execute(select(StandIn.absent_id, StandIn.player_id))
+        for id_ in pair
+        if id_ is not None
+    }
+    if involved:
+        drop_absent_players(db, involved)
+
+
 def refund_removed_teams(db: Session, tournament_id: int, removed: set[int]) -> None:
     """After teams were removed: pay users back for the players of them they picked."""
     found = weeks.event_of(db, tournament_id)
@@ -48,9 +87,15 @@ def refund_removed_teams(db: Session, tournament_id: int, removed: set[int]) -> 
         return
     _, event = found
     when = event.starts_at
-    team_at = TeamHistory(db)
-    players = db.scalars(select(Player)).all()
-    drop_absent_players(db, {p.id for p in players if team_at(p, when) in removed})
+    lineup = Lineup(db)
+    drop_absent_players(
+        db,
+        {
+            player.id
+            for player in db.scalars(select(Player))
+            if {lineup(player, when, removed), lineup.roster(player, when)} & removed
+        },
+    )
 
 
 def forget_player(db: Session, player_id: int) -> None:

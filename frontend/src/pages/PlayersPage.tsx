@@ -4,17 +4,23 @@ import { PlayerAvatar } from '../components/PlayerAvatar'
 import { SitePage } from '../components/SitePage'
 import { TeamLogo } from '../components/TeamLogo'
 import { useFetch } from '../hooks/useFetch'
-import type { Player, TeamSummary } from '../types'
+import type { Player, StandIn, TeamSummary } from '../types'
 
 const FREE_AGENTS = 'none'
 
 export function PlayersPage() {
   const players = useFetch<Player[]>('/players')
   const teams = useFetch<TeamSummary[]>('/teams')
+  const standIns = useFetch<StandIn[]>('/stand-ins')
   const [search, setSearch] = useState('')
   const [team, setTeam] = useState('')
 
   const teamsById = new Map((teams.data ?? []).map((row) => [row.id, row]))
+  const standingInFor = new Map(
+    (standIns.data ?? [])
+      .filter((entry) => entry.status !== 'past')
+      .map((entry) => [entry.player?.id, entry.team.name]),
+  )
   const query = search.trim().toLowerCase()
   const shown = (players.data ?? [])
     .filter(
@@ -26,8 +32,10 @@ export function PlayersPage() {
 
   return (
     <SitePage
-      error={players.error ?? teams.error}
-      loading={players.data === null || teams.data === null}
+      error={players.error ?? teams.error ?? standIns.error}
+      loading={
+        players.data === null || teams.data === null || standIns.data === null
+      }
     >
       <h1>Players</h1>
       <div className="filters">
@@ -74,6 +82,9 @@ export function PlayersPage() {
                       'Free Agent'
                     )}
                   </small>
+                  {standingInFor.has(player.id) && (
+                    <small>Standing in for {standingInFor.get(player.id)}</small>
+                  )}
                 </span>
               </Link>
             </li>

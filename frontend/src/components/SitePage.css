@@ -366,6 +366,10 @@ body:has(.site-page) {
   margin-bottom: 0;
 }
 
+.profile__stand-in {
+  margin: 0.4rem 0 0;
+}
+
 .stat-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));

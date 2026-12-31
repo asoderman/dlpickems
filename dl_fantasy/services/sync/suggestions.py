@@ -22,6 +22,7 @@ from dl_fantasy.models import (
     ReviewKind,
     ReviewStatus,
     RosterChange,
+    StandIn,
 )
 from dl_fantasy.services import deadlock_api
 from dl_fantasy.services.accounts import account_review_key
@@ -67,6 +68,24 @@ def find(db: Session, now: datetime) -> dict[str, tuple[ReviewKind, dict[str, An
         if change.player_id not in changed_at or at > changed_at[change.player_id]:
             changed_at[change.player_id] = at
 
+    entries = db.scalars(select(StandIn)).all()
+
+    def standing_in(player_id: int, team_id: int, when: datetime) -> bool:
+        return any(
+            entry.player_id == player_id
+            and entry.team_id == team_id
+            and entry.covers(when)
+            for entry in entries
+        )
+
+    def out(player_id: int, team_id: int, when: datetime) -> bool:
+        return any(
+            entry.absent_id == player_id
+            and entry.team_id == team_id
+            and entry.covers(when)
+            for entry in entries
+        )
+
     unknown_games: dict[int, Counter[int]] = defaultdict(Counter)
     team_days: dict[int, set[date]] = defaultdict(set)
     first_on_day: dict[tuple[int, date], datetime] = {}
@@ -95,7 +114,9 @@ def find(db: Session, now: datetime) -> dict[str, tuple[ReviewKind, dict[str, An
             for player in known:
                 if player.team_id == team_id:
                     last_home[player.id] = (day, lobby.valve_match_id)
-                elif started >= changed_at.get(player.id, started):
+                elif started >= changed_at.get(player.id, started) and not standing_in(
+                    player.id, team_id, started
+                ):
                     away[player.id][team_id].setdefault(day, started)
 
     found: dict[str, tuple[ReviewKind, dict[str, Any]]] = {}
@@ -124,6 +145,7 @@ def find(db: Session, now: datetime) -> dict[str, tuple[ReviewKind, dict[str, An
                 for d in team_days[player.team_id]
                 if d > home_day
                 and (joined is None or first_on_day[player.team_id, d] > joined)
+                and not out(player.id, player.team_id, first_on_day[player.team_id, d])
             )
             if len(missed) < DROP_DAYS:
                 continue

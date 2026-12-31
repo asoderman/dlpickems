@@ -23,8 +23,10 @@ from dl_fantasy.routers import (
     matches,
     players,
     review,
+    roster_moves,
     scores,
     scoring_schemes,
+    stand_ins,
     teams,
     tournaments,
     user_teams,
@@ -95,6 +97,8 @@ api.include_router(scores.router)
 api.include_router(weeks.router)
 api.include_router(leaderboards.router)
 api.include_router(review.router)
+api.include_router(stand_ins.router)
+api.include_router(roster_moves.router)
 
 
 @api.get("/health")

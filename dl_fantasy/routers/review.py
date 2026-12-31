@@ -95,6 +95,7 @@ def list_schedules(db: DbSession) -> list[EventSchedule]:
 
 
 @router.patch("/schedules/{region}", response_model=schemas.EventScheduleOut)
+@retry_if_changed
 def update_schedule(
     region: Region, payload: schemas.EventSchedulePatch, db: DbSession
 ) -> EventSchedule:
@@ -255,6 +256,7 @@ def get_event(event_id: schemas.Int32, db: DbSession) -> schemas.EventDetail:
 
 
 @router.patch("/events/{event_id}", response_model=schemas.EventDetail)
+@retry_if_changed
 def update_event(
     event_id: schemas.Int32, payload: schemas.EventPatch, db: DbSession
 ) -> schemas.EventDetail:
@@ -269,8 +271,11 @@ def update_event(
     except schedule.ScheduleError as exc:
         raise _bad_request(exc) from None
     if (starts_at, ends_at) != (event.starts_at, event.ends_at):
+        moved = [(event, event.starts_at, event.ends_at)]
         event.starts_at, event.ends_at = starts_at, ends_at
         event.last_synced_at = None  # the new times have not been searched
+        db.flush()
+        changes.events_moved(db, moved)
     if "deadfrag_url" in payload.model_fields_set:
         event.deadfrag_url = payload.deadfrag_url
     db.commit()
@@ -278,6 +283,7 @@ def update_event(
 
 
 @router.post("/events/{event_id}/skip", response_model=schemas.EventSummary)
+@retry_if_changed
 def skip_event_week(event_id: schemas.Int32, db: DbSession) -> schemas.EventSummary:
     """No event that week: this one and all later ones move back a week."""
     event = _load_event(db, event_id)

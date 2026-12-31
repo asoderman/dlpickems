@@ -5,6 +5,7 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from dl_fantasy.models import Item, ItemSet, ScoringScheme, Team, Tournament
+from dl_fantasy.services import steam_ids
 
 
 def ensure_unique_name(
@@ -33,3 +34,13 @@ def ensure_unique_name(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"A {label} with this name already exists",
         )
+
+
+def resolve_profile_url(url: str) -> int:
+    """The account id behind a Steam profile link."""
+    try:
+        return steam_ids.resolve_steam_profile_url(url)
+    except steam_ids.SteamUrlError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from None

@@ -12,6 +12,7 @@ from dl_fantasy.models import (
     MatchParticipant,
     PlayerMatchStats,
 )
+from dl_fantasy.services import stand_ins
 
 # What ``Match.winner`` and ``Match.duration_s`` read. Candidates also hold a large
 # API response, which must not be loaded for every match in a list.
@@ -85,6 +86,24 @@ def player_matches(
         _to_player_match(stats, match, participant, hero_names)
         for stats, match, participant in rows
     ]
+
+
+def counted_matches(
+    db: Session, player_id: int, hero_names: dict[int, str], tournament_ids: list[int]
+) -> list[schemas.PlayerMatch]:
+    """The matches a player's score is made of: also those of their stand-ins."""
+    match_ids = db.scalars(
+        select(Match.id).where(Match.tournament_id.in_(tournament_ids))
+    ).all()
+    matches = player_matches(db, player_id, hero_names, tournament_ids)
+    found = stand_ins.substitutions(db, match_ids, player_id)
+    for stand_in in {row.stand_in.id: row.stand_in for row in found}.values():
+        missed = {row.match_id for row in found if row.stand_in.id == stand_in.id}
+        for match in player_matches(db, stand_in.id, hero_names, tournament_ids):
+            if match.match_id in missed:
+                match.stand_in = schemas.PlayerSummary.model_validate(stand_in)
+                matches.append(match)
+    return sorted(matches, key=lambda m: (m.date_played, m.match_id), reverse=True)
 
 
 def _to_player_match(

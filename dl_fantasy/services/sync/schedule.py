@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from dl_fantasy.models import EventSchedule, Region, Tournament, TournamentEvent
 from dl_fantasy.services import weeks
+from dl_fantasy.services.draft import changes
 
 CREATE_AHEAD = timedelta(days=21)
 # How far behind a schedule may be before its date is taken for a mistake.
@@ -141,11 +142,13 @@ def set_start(db: Session, tournament: Tournament, starts_at: datetime) -> None:
     event = event_of(db, tournament)
     if event is not None:
         old_week = weeks.monday(event.starts_at)
+        moved = [(event, event.starts_at, event.ends_at)]
         event.ends_at = starts_at + (event.ends_at - event.starts_at)
         event.starts_at = starts_at
         event.last_synced_at = None  # the new time has not been searched
         db.flush()
         weeks.follow_moved(db, old_week, weeks.monday(starts_at))
+        changes.events_moved(db, moved)
         return
     region = tournament.region
     if region is None:
@@ -281,6 +284,7 @@ def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
     schedule = get_schedule(db, event.region)
     old_week = weeks.monday(event.starts_at)
     events, weekly = _with_later(db, schedule, event)
+    moved = [(later, later.starts_at, later.ends_at) for later in events]
     for later in events:
         later.starts_at, later.ends_at = (
             _shift_week(value, schedule.timezone)
@@ -290,6 +294,7 @@ def skip_week(db: Session, event: TournamentEvent, now: datetime) -> None:
         schedule.next_date += WEEK
     db.flush()
     weeks.follow_moved(db, old_week, old_week + WEEK)
+    changes.events_moved(db, moved)
 
 
 def _shift_week(value: datetime, timezone: str, by: timedelta = WEEK) -> datetime:
@@ -346,8 +351,11 @@ def reschedule_upcoming(
     db: Session, schedule: EventSchedule, now: datetime, old: EventSchedule
 ) -> None:
     """Apply an edited slot to upcoming events, except ones with their own times."""
-    for event in _upcoming(db, schedule.region, now):
+    events = _upcoming(db, schedule.region, now)
+    moved = [(event, event.starts_at, event.ends_at) for event in events]
+    for event in events:
         day = local_date(old, event)
         if (event.starts_at, event.ends_at) == window(old, day):
             event.starts_at, event.ends_at = window(schedule, day)
     db.flush()
+    changes.events_moved(db, moved)

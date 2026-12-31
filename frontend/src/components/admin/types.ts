@@ -5,9 +5,11 @@ import type {
   Item,
   MatchParticipant,
   MatchSummary,
+  PlayerSummary,
   Region,
   StatEffect,
   StatKey,
+  TeamSummary,
 } from '../../types'
 
 export type PlayerPatch = {
@@ -17,6 +19,41 @@ export type PlayerPatch = {
   team_since?: string
   account_id?: number | null
   steam_profile_url?: string
+}
+
+/** Players who missed an event their team played, without an entry saying so. */
+export type Absence = {
+  tournament_id: number
+  tournament_name: string
+  starts_at: string
+  ends_at: string
+  team: TeamSummary
+  missing: PlayerSummary[]
+  /** Played for the team without being on it. */
+  extra: PlayerSummary[]
+  unknown: { account_id: number; match_ids: number[] }[]
+}
+
+/** Accounts without a player that played for a team in one event. */
+export type UnknownAccounts = {
+  team_id: number
+  /** When the event started, which is what an entry has to cover. */
+  starts_at: string
+  unknown: { account_id: number; match_ids: number[] }[]
+  /** The players who are known to have played for the team there. */
+  played: number[]
+}
+
+export type RosterMove = {
+  id: number
+  player: PlayerSummary
+  /** Null for no team. */
+  from_team: TeamSummary | null
+  to_team: TeamSummary | null
+  from_deleted_team: boolean
+  effective_at: string
+  /** Only a player's latest move, unless its old team was deleted. */
+  can_undo: boolean
 }
 
 export type PlayerAccounts = {

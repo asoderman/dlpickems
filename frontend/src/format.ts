@@ -3,6 +3,19 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' })
 }
 
+/** When someone was on a team. Either end can be unknown or open. */
+export function formatPeriod(since: string | null, until: string | null): string {
+  if (since === null) {
+    return until === null ? '' : `Until ${formatDate(until)}`
+  }
+  if (until === null) {
+    const word = Date.parse(since) > Date.now() ? 'From' : 'Since'
+    return `${word} ${formatDate(since)}`
+  }
+  const [from, to] = [formatDate(since), formatDate(until)]
+  return from === to ? from : `${from} – ${to}`
+}
+
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
     dateStyle: 'medium',

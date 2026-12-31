@@ -59,6 +59,13 @@
   font-size: 1.5rem;
 }
 
+/* On a line of its own, like the stats it is about. */
+.drafted-list__stand-in {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .stat-tiles + .drafted-list {
   margin-top: 1rem;
 }

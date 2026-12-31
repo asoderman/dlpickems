@@ -17,9 +17,10 @@ from dl_fantasy.models import (
     ReviewItem,
     ReviewKind,
     ReviewStatus,
+    StandIn,
     Team,
 )
-from dl_fantasy.services import accounts, rosters
+from dl_fantasy.services import accounts, rosters, stand_ins
 from dl_fantasy.services.draft import changes
 
 
@@ -49,6 +50,7 @@ def delete_player(db: Session, player: Player) -> None:
         matches.append(row.match)
     _forget_suggestions(db, ("player_id",), player.id)
     changes.forget_player(db, player.id)
+    stand_ins.forget_player(db, player.id)
     db.delete(player)
     db.flush()
     # If they were picked by hand, the account goes back to whoever owns it.
@@ -68,6 +70,14 @@ def delete_team(db: Session, team: Team) -> None:
         )
     _forget_suggestions(db, ("team_id", "from_team_id", "to_team_id"), team.id)
     player_ids = set(db.scalars(select(Player.id).where(Player.team_id == team.id)))
+    # Its entries go with it.
+    player_ids |= set(
+        db.scalars(
+            select(StandIn.player_id).where(
+                StandIn.team_id == team.id, StandIn.player_id.is_not(None)
+            )
+        )
+    )
     rosters.forget_team(db, team.id)
     db.delete(team)
     db.flush()

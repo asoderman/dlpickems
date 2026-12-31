@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy import schemas
 from dl_fantasy.models import Player, PlayerAccount, Team
 from dl_fantasy.routers._auth import AdminOnly
+from dl_fantasy.routers._checks import resolve_profile_url
 from dl_fantasy.routers._db import DbSession, get_or_404, not_found
 from dl_fantasy.routers._retry import retry_if_changed
 from dl_fantasy.services import (
@@ -18,7 +19,7 @@ from dl_fantasy.services import (
     heroes,
     match_history,
     rosters,
-    steam_ids,
+    team_history,
     weeks,
 )
 from dl_fantasy.services.draft import changes
@@ -36,9 +37,7 @@ def create_player(payload: schemas.PlayerCreate, db: DbSession) -> Player:
     if payload.team_id is not None and db.get(Team, payload.team_id) is None:
         raise not_found("Team")
     profile_url = (payload.steam_profile_url or "").strip()
-    account_id = (
-        _resolve_profile_url(profile_url) if profile_url else payload.account_id
-    )
+    account_id = resolve_profile_url(profile_url) if profile_url else payload.account_id
     if account_id is not None and _account_id_taken(db, account_id):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -102,7 +101,7 @@ def update_player(
     if "steam_profile_url" in fields and payload.steam_profile_url is not None:
         profile_url = payload.steam_profile_url.strip()
         if profile_url:
-            account_id = _resolve_profile_url(profile_url)
+            account_id = resolve_profile_url(profile_url)
             if _account_id_taken(db, account_id, player_id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -122,15 +121,6 @@ def _account_id_taken(
     if exclude_player_id is not None:
         query = query.where(PlayerAccount.player_id != exclude_player_id)
     return db.scalar(query) is not None
-
-
-def _resolve_profile_url(url: str) -> int:
-    try:
-        return steam_ids.resolve_steam_profile_url(url)
-    except steam_ids.SteamUrlError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from None
 
 
 def _accounts_of(db: Session, player: Player) -> schemas.PlayerAccounts:
@@ -166,7 +156,7 @@ def add_player_account(
     """Link another Steam account; matches it already played are filled in."""
     player = get_player(player_id, db)
     url = (payload.steam_profile_url or "").strip()
-    account_id = _resolve_profile_url(url) if url else payload.account_id
+    account_id = resolve_profile_url(url) if url else payload.account_id
     if account_id is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -227,10 +217,18 @@ def get_player_week(
         raise not_found("Week")
     return schemas.PlayerWeek(
         week_name=plan.name,
-        matches=match_history.player_matches(
+        matches=match_history.counted_matches(
             db, player_id, heroes.load_names(), plan.tournament_ids
         ),
     )
+
+
+@router.get("/{player_id}/history", response_model=list[schemas.PlayerSpell])
+def get_player_history(
+    player_id: schemas.Int32, db: DbSession
+) -> list[schemas.PlayerSpell]:
+    """The teams a player was on or stood in for, latest first."""
+    return team_history.of_player(db, get_player(player_id, db))
 
 
 def _avatar_accounts(

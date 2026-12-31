@@ -8,10 +8,10 @@ import { ManageItemsTab } from './ManageItemsTab'
 import { ManageMatchesTab } from './ManageMatchesTab'
 import { ManagePlayersTab } from './ManagePlayersTab'
 import { ManageScoringSchemesTab } from './ManageScoringSchemesTab'
-import { ManageTeamsTab } from './ManageTeamsTab'
 import { ManageTournamentsTab } from './ManageTournamentsTab'
 import { PlayerValuesTab } from './PlayerValuesTab'
 import { ReviewTab } from './ReviewTab'
+import { TeamsTab } from './TeamsTab'
 import { TestScoringTab } from './TestScoringTab'
 import { WeeklyDraftTab } from './WeeklyDraftTab'
 
@@ -31,7 +31,7 @@ const GROUPS: { label: string; tabs: Tab[] }[] = [
     label: 'Manage',
     tabs: [
       { id: 'players', label: 'Players', Content: ManagePlayersTab },
-      { id: 'teams', label: 'Teams', Content: ManageTeamsTab },
+      { id: 'teams', label: 'Teams', Content: TeamsTab },
       { id: 'matches', label: 'Matches', Content: ManageMatchesTab },
       { id: 'tournaments', label: 'Tournaments', Content: ManageTournamentsTab },
       { id: 'drafts', label: 'Drafts', Content: ManageDraftsTab },

@@ -3,12 +3,14 @@ import type { ReactNode, Ref } from 'react'
 /** A folded-away form for adding a row. Enter submits it. */
 export function CreatePanel({
   title,
+  submitLabel = 'Create',
   disabled = false,
   onSubmit,
   children,
   ref,
 }: {
   title: string
+  submitLabel?: string
   disabled?: boolean
   onSubmit: () => void
   children: ReactNode
@@ -27,7 +29,7 @@ export function CreatePanel({
       >
         {children}
         <button type="submit" className="admin-primary" disabled={disabled}>
-          Create
+          {submitLabel}
         </button>
       </form>
     </details>

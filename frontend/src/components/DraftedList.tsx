@@ -86,6 +86,12 @@ function DraftedRow({ player, teamName, score, week, final }: DraftedRowProps) {
               </small>
             )}
           </p>
+          {score.stand_ins?.map((standIn) => (
+            <p key={standIn.id} className="drafted-list__stand-in">
+              Points from <Link to={`/players/${standIn.id}`}>{standIn.name}</Link>, who
+              stood in for {standIn.games} {standIn.games === 1 ? 'game' : 'games'}
+            </p>
+          ))}
           <PlayerStats score={score} items={player.items} final={final} />
         </>
       )}

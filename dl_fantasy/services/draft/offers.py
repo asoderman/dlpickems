@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from dl_fantasy.models import Item, ItemSet, OfferEntry, Player
 from dl_fantasy.services import weeks
-from dl_fantasy.services.rosters import TeamHistory
+from dl_fantasy.services.rosters import Lineup
 from dl_fantasy.services.weeks import TEAMS_PER_EVENT, WeekPlan
 
 # What offers are drawn with, unless they have to be repeatable.
@@ -48,22 +48,37 @@ class Pool:
     items: list[Item]
     # Every tournament of the week.
     tournament_ids: list[int] = field(default_factory=list)
+    # Stand-ins -> whom they replace.
+    replaced: dict[int, set[int]] = field(default_factory=dict)
+
+    def without_replaced(self, drafted: set[int]) -> set[int]:
+        """The players someone with this team can't get.
+
+        Besides those they have, whoever stands in for one: they get the points of
+        those already.
+        """
+        return drafted | {
+            stand_in for stand_in, absent in self.replaced.items() if absent & drafted
+        }
 
 
 def build_pool(db: Session, plan: WeekPlan) -> Pool:
     games = weeks.games_before(db, plan)
     known = weeks.team_ids(db, plan)
-    team_at = TeamHistory(db)
+    lineup = Lineup(db)
     players = list(db.scalars(select(Player).order_by(Player.id)))
     prices: dict[int, int] = {}
+    replaced: dict[int, set[int]] = {}
     for event in plan.events:
         # The teams as they are on the day, also when looking back.
-        when = event.starts_at
+        when, playing = event.starts_at, known[event.tournament_id]
         for player in players:
-            if team_at(player, when) in known[event.tournament_id]:
+            if lineup(player, when, playing) in playing:
                 prices[player.id] = max(
                     MIN_PRICE, PRICE_PER_GAME * games.get(player.id, 0)
                 )
+        for stand_in, absent in lineup.replaced(when, playing).items():
+            replaced[stand_in] = replaced.get(stand_in, set()) | absent
     return Pool(
         prices=prices,
         qualifiers={
@@ -80,7 +95,31 @@ def build_pool(db: Session, plan: WeekPlan) -> Pool:
             )
         ),
         tournament_ids=plan.tournament_ids,
+        replaced=replaced,
     )
+
+
+def build_past_pool(db: Session, plan: WeekPlan) -> Pool:
+    """The pool of a week that is over: only those who played, known or not before.
+
+    Anyone else would score nothing. That includes stand-ins no admin recorded, but not
+    players who were out for only some matches: their stand-in is there for them.
+    """
+    pool = build_pool(db, plan)
+    before = weeks.games_before(db, plan)
+    played = weeks.games_played(db, plan)
+    lineup = Lineup(db)
+    known = weeks.team_ids(db, plan)
+    absent = {
+        id_
+        for event in plan.events
+        for id_ in lineup.absent_ids(event.starts_at, known[event.tournament_id])
+    }
+    prices = {id_: price for id_, price in pool.prices.items() if id_ in played}
+    for player_id in sorted(played.keys() - prices.keys() - absent):
+        prices[player_id] = max(MIN_PRICE, PRICE_PER_GAME * before.get(player_id, 0))
+    # Nobody is still to qualify.
+    return Pool(prices=prices, qualifiers={}, items=pool.items, replaced=pool.replaced)
 
 
 def _random_entries(
@@ -90,6 +129,7 @@ def _random_entries(
 
     ``repeat`` allows several qualifying players of the same region.
     """
+    exclude = pool.without_replaced(exclude)
     entries = [
         OfferEntry(
             player_id=player_id,

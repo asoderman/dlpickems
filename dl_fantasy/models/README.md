@@ -26,6 +26,9 @@ The data layer of the application.
   derived from these.
 - **RosterChange** (`tracking.py`) — a dated move between Teams, so matches from
   before a move keep their original Teams.
+- **StandIn** (`tracking.py`) — a Player who is missing for a while, and who plays for
+  the Team instead. Whoever drafted the missing Player gets the stand-in's stats for
+  the matches they missed.
 - **TeamDetails** (`tracking.py`) — a Team's region and Deadfrag link.
 - **TeamLogo** (`team.py`) — a Team's uploaded logo, image included.
 - **EventSchedule** / **TournamentEvent** (`tracking.py`) — a region's weekly slot,

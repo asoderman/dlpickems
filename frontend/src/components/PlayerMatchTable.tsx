@@ -45,6 +45,11 @@ const COLUMNS: StatsColumn<PlayerMatch>[] = [
   { header: 'Souls', numeric: true, render: (match) => formatNumber(match.net_worth) },
 ]
 
+const STAND_IN: StatsColumn<PlayerMatch> = {
+  header: 'Played by',
+  render: (match) => match.stand_in?.name ?? '',
+}
+
 /** A player's matches, each row linking to the match. */
 export function PlayerMatchTable({ matches }: { matches: PlayerMatch[] }) {
   if (matches.length === 0) {
@@ -53,7 +58,11 @@ export function PlayerMatchTable({ matches }: { matches: PlayerMatch[] }) {
   return (
     <StatsTable
       caption="Matches"
-      columns={COLUMNS}
+      columns={
+        matches.some((match) => match.stand_in !== null)
+          ? [...COLUMNS, STAND_IN]
+          : COLUMNS
+      }
       rows={matches}
       rowKey={(match) => match.match_id}
     />

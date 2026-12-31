@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { send } from '../../api'
 import { useListFetch } from '../../hooks/useFetch'
 import type { Match, MatchSummary, Player } from '../../types'
@@ -33,7 +34,11 @@ export function ManageMatchesTab() {
   const [search, setSearch] = useState('')
   const [tournamentFilter, setTournamentFilter] = useState('')
   const [incompleteOnly, setIncompleteOnly] = useState(false)
-  const [openId, setOpenId] = useState<number | null>(null)
+  // Links from elsewhere can name the match to open.
+  const [params] = useSearchParams()
+  const [openId, setOpenId] = useState<number | null>(
+    () => Number(params.get('match')) || null,
+  )
 
   const tournamentNames = new Map(
     (tournaments.data ?? []).map((tournament) => [tournament.id, tournament.name]),

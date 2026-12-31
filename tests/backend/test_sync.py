@@ -34,6 +34,7 @@ from dl_fantasy.models import (
     ReviewKind,
     ReviewStatus,
     RosterChange,
+    StandIn,
     SyncRun,
     Team,
     TeamDetails,
@@ -715,6 +716,33 @@ def test_roster_drop_needs_three_days_away(db: Session):
     (item,) = _roster_items(db)
     assert item["to_team_id"] is None
     assert item["player_id"] == _player(db, "Zeno").id
+
+
+def test_recorded_stand_ins_are_not_suggested_as_moves(db: Session):
+    """Neither the one who plays elsewhere, nor the one who stays away."""
+    cloud9, yfp = list(CLOUD9.values()), list(YFP.values())
+    zeno, player = CLOUD9["Zeno"], _player(db, "Zeno")
+    others = [i for i in cloud9 if i != zeno]
+    day = timedelta(days=1)
+    start = datetime(2026, 11, 28, 1, tzinfo=UTC)
+    candidates.store_lobbies(
+        db,
+        [_lobby(1, start, cloud9, yfp)]
+        + [_lobby(1 + n, start + n * day, others, [*yfp, zeno]) for n in (1, 2, 3)],
+    )
+    assert _roster_items(db)[0]["to_team_id"] == _team(db, "YFP").id
+
+    standing_in = StandIn(
+        team_id=_team(db, "YFP").id, player_id=player.id, starts_at=start + day
+    )
+    db.add(standing_in)
+    db.flush()
+    # Three days without them still look like they left Cloud9.
+    assert [item["to_team_id"] for item in _roster_items(db)] == [None]
+
+    db.add(StandIn(team_id=player.team_id, absent_id=player.id, starts_at=start + day))
+    db.flush()
+    assert not _roster_items(db)
 
 
 def test_team_history_ignores_first_assignment(db: Session):

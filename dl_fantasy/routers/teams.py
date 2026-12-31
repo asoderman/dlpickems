@@ -10,7 +10,7 @@ from dl_fantasy.routers._auth import AdminOnly
 from dl_fantasy.routers._checks import ensure_unique_name
 from dl_fantasy.routers._db import DbSession, get_or_404, not_found
 from dl_fantasy.routers._retry import retry_if_changed
-from dl_fantasy.services import deletion, match_history, team_logos
+from dl_fantasy.services import deletion, match_history, team_history, team_logos
 
 router = APIRouter(prefix="/teams", tags=["teams"])
 
@@ -70,6 +70,12 @@ def list_team_matches(
 ) -> list[schemas.MatchSummary]:
     _ = get_team(team_id, db)
     return match_history.team_matches(db, team_id)
+
+
+@router.get("/{team_id}/history", response_model=schemas.TeamHistory)
+def get_team_history(team_id: schemas.Int32, db: DbSession) -> schemas.TeamHistory:
+    """Players who left, and stand-ins from any time."""
+    return team_history.of_team(db, get_team(team_id, db))
 
 
 @router.get("/{team_id}/details", response_model=schemas.TeamDetails)

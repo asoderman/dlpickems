@@ -17,7 +17,7 @@ export function PlayerWeekPage() {
     >
       <h1>{played.data?.week_name}</h1>
       <p className="site-page__subtitle">
-        Matches played by <Link to={`/players/${id}`}>{player?.name}</Link>
+        Matches that count for <Link to={`/players/${id}`}>{player?.name}</Link>
       </p>
       <PlayerMatchTable matches={played.data?.matches ?? []} />
       <p>

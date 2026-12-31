@@ -14,7 +14,7 @@ from dl_fantasy import schemas
 from dl_fantasy.models import Item
 from dl_fantasy.routers._db import DbSession
 from dl_fantasy.routers._limits import RateLimit
-from dl_fantasy.services import results, scoring, seed, weeks
+from dl_fantasy.services import results, scoring, seed, stand_ins, weeks
 from dl_fantasy.services.draft import offers, responses, simulate, user_teams
 
 # Building an offer takes several queries. People click far slower than this.
@@ -31,27 +31,24 @@ def _plan(db: Session, starts_on: date | None) -> weeks.WeekPlan:
     raise HTTPException(status_code=404, detail="There are no results to try yet")
 
 
-def _known_players(pool: offers.Pool) -> offers.Pool:
-    """The week is over, so nobody is still to qualify."""
-    return offers.Pool(prices=pool.prices, qualifiers={}, items=pool.items)
-
-
 @router.post("/offer", response_model=list[schemas.DraftPlayer])
 def demo_offer(
     payload: schemas.DemoOfferRequest, db: DbSession
 ) -> list[schemas.DraftPlayer]:
-    pool = _known_players(offers.build_pool(db, _plan(db, payload.week)))
+    plan = _plan(db, payload.week)
+    pool = offers.build_past_pool(db, plan)
     offer = offers.make_offer(pool, set(payload.player_ids), payload.reach)
-    return responses.offer_to_schema(db, offer)
+    return responses.offer_to_schema(db, offer, stand_ins.teams_in(db, plan))
 
 
 @router.post("/fill", response_model=list[schemas.DraftPlayer])
 def demo_fill(payload: schemas.DemoTeam, db: DbSession) -> list[schemas.DraftPlayer]:
     """Free players for the rest of the team."""
-    pool = _known_players(offers.build_pool(db, _plan(db, payload.week)))
+    plan = _plan(db, payload.week)
+    pool = offers.build_past_pool(db, plan)
     missing = user_teams.MAX_TEAM_SIZE - len(payload.player_ids)
     entries = offers.random_fill(pool, set(payload.player_ids), missing)
-    return responses.offer_to_schema(db, entries)
+    return responses.offer_to_schema(db, entries, stand_ins.teams_in(db, plan))
 
 
 @router.post("/score", response_model=schemas.DemoResult)
@@ -72,7 +69,7 @@ def demo_score(payload: schemas.DemoLineup, db: DbSession) -> schemas.DemoResult
     scheme = seed.ensure_default_scheme(db)
     match_ids = scoring.match_ids(db, plan.tournament_ids)
     result = scoring.score_lineup(db, scheme, lineup, match_ids)
-    pool = _known_players(offers.build_pool(db, plan))
+    pool = offers.build_past_pool(db, plan)
     # Seeded by the week, so the same team always gets the same percentile.
     sample = simulate.sample(
         pool, weeks.budget(db, weeks.now()), seed=plan.starts_on.toordinal()

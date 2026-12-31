@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from dl_fantasy.models import Player, UserTeam, UserTeamPlayer
 from dl_fantasy.services import weeks
 from dl_fantasy.services.draft.user_teams import drafted_ids, take_back
-from dl_fantasy.services.rosters import TeamHistory
+from dl_fantasy.services.rosters import Lineup
 from dl_fantasy.services.sync.candidates import team_ids_of
 from dl_fantasy.services.weeks import TEAMS_PER_EVENT
 
@@ -34,16 +34,20 @@ def resolve(db: Session, tournament_id: int, *, team_id: int | None = None) -> N
     teams = team_ids_of(db, tournament_id)
     if len(teams) < TEAMS_PER_EVENT:
         return
-    team_at = TeamHistory(db)
+    lineup = Lineup(db)
     when = event.starts_at
-    team_of = {p.id: team_at(p, when) for p in db.scalars(select(Player))}
+    team_of = {p.id: lineup(p, when, teams) for p in db.scalars(select(Player))}
+    replaced = lineup.replaced(when, teams)
     for row in rows:
         qualified = teams - set(row.known_team_ids)
         taken = drafted_ids(row.user_team)
         choices = [
             player_id
             for player_id, team in team_of.items()
-            if team in qualified and player_id not in taken
+            if team in qualified
+            and player_id not in taken
+            # They get the points of whom they have already.
+            and not replaced.get(player_id, set()) & taken
         ]
         if choices:
             row.player_id = random.choice(choices)
@@ -69,12 +73,14 @@ def forget(db: Session, tournament_id: int) -> None:
         )
     ).all()
     teams = team_ids_of(db, tournament_id)
-    team_at = TeamHistory(db)
+    lineup = Lineup(db)
     when = event.starts_at
     for row in rows:
-        if row.player is not None and team_at(row.player, when) not in (
-            teams - set(row.known_team_ids)
-        ):
+        if row.player is None:
+            continue
+        # Someone who is missing now still counts, through their stand-in.
+        on = {lineup(row.player, when, teams), lineup.roster(row.player, when)}
+        if not on & (teams - set(row.known_team_ids)):
             row.player_id = None
     db.flush()
 

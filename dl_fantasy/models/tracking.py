@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     Date,
     ForeignKey,
     String,
@@ -25,6 +26,7 @@ from dl_fantasy.models.tournament import Region
 if TYPE_CHECKING:
     from dl_fantasy.models.match import Match
     from dl_fantasy.models.player import Player
+    from dl_fantasy.models.team import Team
     from dl_fantasy.models.tournament import Tournament
 
 
@@ -103,6 +105,43 @@ class RosterChange(Base):
     )
     effective_at: Mapped[datetime] = mapped_column()
     source: Mapped[str] = mapped_column(String(16))
+
+
+class StandIn(Base):
+    """A player missing for a while, someone playing in their place, or both.
+
+    Counts for events that start in the period. Nobody changes teams for it; that is
+    a :class:`RosterChange`.
+    """
+
+    __tablename__: str = "stand_ins"
+    __table_args__: tuple[CheckConstraint, ...] = (
+        CheckConstraint(
+            "absent_id IS NOT NULL OR player_id IS NOT NULL",
+            name="ck_stand_ins_somebody",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # The team that `absent` is on and `player` plays for.
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"))
+    absent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE")
+    )
+    # Null when nobody replaces them, or it isn't known who.
+    player_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE")
+    )
+    starts_at: Mapped[datetime] = mapped_column()
+    # The first moment it no longer counts. Null is until further notice.
+    ends_at: Mapped[datetime | None] = mapped_column()
+
+    team: Mapped[Team] = relationship()
+    absent: Mapped[Player | None] = relationship(foreign_keys=[absent_id])
+    player: Mapped[Player | None] = relationship(foreign_keys=[player_id])
+
+    def covers(self, when: datetime) -> bool:
+        return self.starts_at <= when and (self.ends_at is None or when < self.ends_at)
 
 
 class TeamDetails(Base):

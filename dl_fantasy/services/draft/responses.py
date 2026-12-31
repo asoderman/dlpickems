@@ -1,6 +1,7 @@
 """Drafts and teams as the API returns them."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +17,7 @@ from dl_fantasy.models import (
     UserTeam,
     UserTeamPlayer,
 )
-from dl_fantasy.services import heroes, match_history, results, weeks
+from dl_fantasy.services import heroes, match_history, results, stand_ins, weeks
 from dl_fantasy.services.draft.offers import MIN_PRICE, PRICE_PER_GAME
 from dl_fantasy.services.draft.user_teams import can_fill
 
@@ -79,7 +80,16 @@ def _price_parts(entry: OfferEntry, items: Sequence[Item]) -> list[schemas.Price
     return [schemas.PricePart(label=label, price=base), *parts]
 
 
-def offer_to_schema(db: Session, offer: list[OfferEntry]) -> list[schemas.DraftPlayer]:
+def _team_id(player: Player | None, stand_in_teams: Mapping[int, int]) -> int | None:
+    """The team they play for that week, which a stand-in isn't on."""
+    if player is None:
+        return None
+    return stand_in_teams.get(player.id, player.team_id)
+
+
+def offer_to_schema(
+    db: Session, offer: list[OfferEntry], stand_in_teams: Mapping[int, int]
+) -> list[schemas.DraftPlayer]:
     hero_names = heroes.load_names()
     result: list[schemas.DraftPlayer] = []
     for choice, entry in enumerate(offer):
@@ -100,7 +110,7 @@ def offer_to_schema(db: Session, offer: list[OfferEntry]) -> list[schemas.DraftP
                 choice=choice,
                 id=None if player is None else player.id,
                 name=qualifier_name(region) if player is None else player.name,
-                team_id=None if player is None else player.team_id,
+                team_id=_team_id(player, stand_in_teams),
                 qualifier_region=region,
                 price=entry["price"],
                 price_parts=_price_parts(entry, items),
@@ -113,38 +123,48 @@ def offer_to_schema(db: Session, offer: list[OfferEntry]) -> list[schemas.DraftP
     return result
 
 
+def _plan_of(db: Session, starts_on: date) -> weeks.WeekPlan | None:
+    return next((p for p in weeks.plans(db) if p.starts_on == starts_on), None)
+
+
 def draft_to_schema(db: Session, team: UserTeam | None) -> schemas.Draft:
     if team is None:
         return schemas.Draft(team=None, souls=0, offer_id=0)
+    plan = None if team.week is None else _plan_of(db, team.week.starts_on)
+    playing = {} if plan is None else stand_ins.teams_in(db, plan)
     return schemas.Draft(
-        team=user_team_to_schema(team),
+        team=user_team_to_schema(team, playing),
         souls=team.souls,
         autofilled=team.autofilled,
         offer_id=team.offer_number,
-        offer=offer_to_schema(db, team.offer),
+        offer=offer_to_schema(db, team.offer, playing),
         can_fill=can_fill(team),
     )
 
 
-def _drafted_player(row: UserTeamPlayer) -> schemas.DraftedPlayer:
+def _drafted_player(
+    row: UserTeamPlayer, stand_in_teams: Mapping[int, int]
+) -> schemas.DraftedPlayer:
     region = None if row.qualifier is None else row.qualifier.region
     return schemas.DraftedPlayer(
         slot_id=row.id,
         id=row.player_id,
         name=qualifier_name(region) if row.player is None else row.player.name,
-        team_id=None if row.player is None else row.player.team_id,
+        team_id=_team_id(row.player, stand_in_teams),
         qualifier_region=region,
         price=row.price,
         items=[schemas.Item.model_validate(item) for item in row.items],
     )
 
 
-def user_team_to_schema(team: UserTeam) -> schemas.UserTeam:
+def user_team_to_schema(
+    team: UserTeam, stand_in_teams: Mapping[int, int] | None = None
+) -> schemas.UserTeam:
     return schemas.UserTeam(
         id=team.id,
         name=team.name,
         user_id=team.user_id,
-        players=[_drafted_player(row) for row in team.roster],
+        players=[_drafted_player(row, stand_in_teams or {}) for row in team.roster],
     )
 
 
@@ -159,10 +179,12 @@ def visible_teams(
     )
     result: list[schemas.UserTeam] = []
     for team in teams:
-        shown = user_team_to_schema(team)
+        plan = None if team.week is None else by_monday.get(team.week.starts_on)
+        shown = user_team_to_schema(
+            team, None if plan is None else stand_ins.teams_in(db, plan)
+        )
         shown.owner_name = team.user.display_name
         if team.week is not None:
-            plan = by_monday.get(team.week.starts_on)
             shown.week_name = None if plan is None else plan.name
             shown.week_starts_on = None if plan is None else plan.starts_on
             own = viewer is not None and viewer.id == team.user_id

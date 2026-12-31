@@ -77,6 +77,10 @@ export function Rules({ info, scheme }: RulesProps) {
           </li>
         )}
         <li>
+          If a player is out, you get the points of whoever stands in for them. If
+          you have that player too, those games count once.
+        </li>
+        <li>
           Items change how a player scores. Hover over one to see what it does.
         </li>
       </ul>

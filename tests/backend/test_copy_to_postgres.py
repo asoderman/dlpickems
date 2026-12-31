@@ -15,6 +15,8 @@ from dl_fantasy.db import upgrade
 from dl_fantasy.models import (
     Item,
     ItemSet,
+    Player,
+    StandIn,
     Team,
     TeamLogo,
     User,
@@ -47,7 +49,9 @@ def source(tmp_path: Path) -> Generator[Engine]:
         logo = TeamLogo(data=b"\x89PNG\0", content_type="image/png", version="1")
         db.add(Team(id=7, name="Cloud9", logo=logo))
         db.add(ItemSet(id=4, name="Mine", is_active=True))
+        db.add(Player(id=9, name="Zeno", team_id=7))
         db.flush()
+        db.add(StandIn(id=6, team_id=7, absent_id=9, starts_at=NOW))
         db.add(Item(id=3, item_set_id=4, name="Edited", description="", price=1600))
         user = User(id=5, steam_id="1", role=UserRole.ADMIN)
         week = Week(id=2, starts_on=date(2026, 12, 7), budget=1, scored_at=NOW)
@@ -83,6 +87,8 @@ def test_copy(script: ModuleType, source: Engine, target: Engine):
         assert [item.name for item in db.scalars(select(Item))] == ["Edited"]
         assert db.get_one(User, 5).role is UserRole.ADMIN
         assert db.get_one(Week, 2).scored_at == NOW
+        entry = db.get_one(StandIn, 6)
+        assert (entry.absent_id, entry.starts_at, entry.ends_at) == (9, NOW, None)
         for left in (UserTeam, UserSession):
             assert db.scalar(select(func.count()).select_from(left)) == 0
         # New rows don't get an id that is taken.

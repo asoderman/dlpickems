@@ -5,10 +5,10 @@ import { PlayerMatchTable } from '../components/PlayerMatchTable'
 import { SitePage } from '../components/SitePage'
 import { StatTiles } from '../components/StatTiles'
 import { TeamLogo } from '../components/TeamLogo'
-import { formatNumber } from '../format'
+import { formatNumber, formatPeriod } from '../format'
 import { useFetch } from '../hooks/useFetch'
 import { formatRecord } from '../record'
-import type { Player, PlayerMatch, Team } from '../types'
+import type { Player, PlayerMatch, PlayerSpell, StandIn, Team } from '../types'
 
 const RECENT_MATCHES = 5
 const TOP_HEROES = 3
@@ -50,6 +50,8 @@ export function PlayerPage() {
   const teamId = player?.team_id ?? null
   const team = useFetch<Team>(teamId !== null ? `/teams/${teamId}` : null)
   const matchesFetch = useFetch<PlayerMatch[]>(`/players/${id}/matches`)
+  const history = useFetch<PlayerSpell[]>(`/players/${id}/history`)
+  const standIns = useFetch<StandIn[]>('/stand-ins')
   const matches = matchesFetch.data
 
   if (player === null || matches === null) {
@@ -61,8 +63,12 @@ export function PlayerPage() {
   }
 
   const heroes = topHeroes(matches)
+  const spells = history.data ?? []
+  const standingIn = standIns.data?.findLast(
+    (entry) => entry.player?.id === player.id && entry.status !== 'past',
+  )
   return (
-    <SitePage error={team.error}>
+    <SitePage error={team.error ?? history.error ?? standIns.error}>
       <header className="profile">
         <PlayerAvatar player={player} className="avatar" />
         <div>
@@ -79,6 +85,13 @@ export function PlayerPage() {
             {matches.length > 0 &&
               ` · Win – Loss: ${formatRecord(matches.map((match) => match.won))}`}
           </p>
+          {standingIn !== undefined && (
+            <p className="profile__stand-in">
+              Standing in for{' '}
+              <Link to={`/teams/${standingIn.team.id}`}>{standingIn.team.name}</Link>
+              {` · ${formatPeriod(standingIn.starts_at, standingIn.ends_at)}`}
+            </p>
+          )}
         </div>
       </header>
       {matches.length > 0 && (
@@ -100,6 +113,33 @@ export function PlayerPage() {
                     {hero.games} {hero.games === 1 ? 'match' : 'matches'}
                   </small>
                 </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {/* Just their current team is at the top already. */}
+      {spells.some((spell) => spell.stand_in || spell.until !== null) && (
+        <section>
+          <h2>Team history</h2>
+          <ul className="card-grid">
+            {spells.map((spell, index) => (
+              <li key={index}>
+                <Link to={`/teams/${spell.team.id}`} className="card">
+                  <span className="card__text">
+                    <strong>
+                      <TeamLogo url={spell.team.logo_url} />
+                      {spell.team.name}
+                    </strong>
+                    {spell.stand_in && (
+                      <small>
+                        Stand-in
+                        {spell.replaced !== null && ` for ${spell.replaced.name}`}
+                      </small>
+                    )}
+                    <small>{formatPeriod(spell.since, spell.until)}</small>
+                  </span>
+                </Link>
               </li>
             ))}
           </ul>

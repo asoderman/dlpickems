@@ -84,6 +84,17 @@ main {
   gap: 0.25rem;
 }
 
+/* No wider than a few words, so that the cards stay side by side. */
+.player-card__out {
+  max-width: 9rem;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.player-card__out span {
+  display: block;
+}
+
 /* As tall as the text it is next to, whatever the logo's shape. */
 .team-logo {
   display: inline-block;

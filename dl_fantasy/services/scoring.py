@@ -17,6 +17,8 @@ so a scheme value of "1" means "1 point per 1k".
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 from math import comb
@@ -40,6 +42,7 @@ from dl_fantasy.models import (
     UserTeamPlayer,
     Week,
 )
+from dl_fantasy.services import stand_ins
 from dl_fantasy.services.weeks import WeekPlan
 
 if TYPE_CHECKING:
@@ -157,6 +160,8 @@ class PlayerScore:
     # What ``total`` would be without items, and what each item added to it.
     base_total: float = 0.0
     item_points: list[dict[str, Any]] = field(default_factory=list)
+    # Who played some of these matches for them.
+    stand_ins: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -169,6 +174,7 @@ class PlayerScore:
             "total": self.total,
             "base_total": self.base_total,
             "item_points": self.item_points,
+            "stand_ins": self.stand_ins,
         }
 
 
@@ -191,24 +197,59 @@ def _score_player(
     )
 
 
-def load_stats_for_matches(
-    db: Session, match_ids: list[int]
-) -> tuple[dict[int, list[Pms]], dict[int, str]]:
-    """Load all stats for the given matches, grouped by player.
+@dataclass
+class LoadedStats:
+    """The stats that count for each player in some matches."""
 
-    Returns ``(player_id -> [PlayerMatchStats], player_id -> name)``.
-    """
+    # What they did themselves.
+    by_player: dict[int, list[Pms]] = field(default_factory=dict)
+    names: dict[int, str] = field(default_factory=dict)
+    # Player id -> what their stand-ins did in the matches they missed.
+    by_stand_ins: dict[int, list[Pms]] = field(default_factory=dict)
+
+    def stand_in_rows(self, player_id: int, drafted: Collection[int]) -> list[Pms]:
+        """Without those of a stand-in on the same team, whose games count already."""
+        return [
+            row
+            for row in self.by_stand_ins.get(player_id, [])
+            if row.player_id not in drafted
+        ]
+
+    def rows(self, player_id: int, drafted: Collection[int]) -> list[Pms]:
+        """All that counts for a player on a team with the ``drafted`` players."""
+        return [
+            *self.by_player.get(player_id, []),
+            *self.stand_in_rows(player_id, drafted),
+        ]
+
+    def stand_ins(
+        self, player_id: int, drafted: Collection[int]
+    ) -> list[dict[str, Any]]:
+        """Who played for them, and in how many of the matches."""
+        games = Counter(row.player_id for row in self.stand_in_rows(player_id, drafted))
+        return [
+            {"id": id_, "name": self.names[id_], "games": count}
+            for id_, count in games.items()
+        ]
+
+
+def load_stats_for_matches(db: Session, match_ids: list[int]) -> LoadedStats:
+    """Load what each player did, and their stand-ins in the matches they missed."""
     rows = db.scalars(
         select(PlayerMatchStats)
         .where(PlayerMatchStats.match_id.in_(match_ids))
         .options(selectinload(PlayerMatchStats.player))
     )
-    stats_by_player: dict[int, list[Pms]] = {}
-    names: dict[int, str] = {}
+    loaded = LoadedStats()
+    by_match: dict[tuple[int, int], Pms] = {}
     for row in rows:
-        stats_by_player.setdefault(row.player_id, []).append(row)
-        names[row.player_id] = row.player.name
-    return stats_by_player, names
+        by_match[row.match_id, row.player_id] = row
+        loaded.by_player.setdefault(row.player_id, []).append(row)
+        loaded.names[row.player_id] = row.player.name
+    for found in stand_ins.substitutions(db, match_ids):
+        row = by_match[found.match_id, found.stand_in.id]
+        loaded.by_stand_ins.setdefault(found.absent_id, []).append(row)
+    return loaded
 
 
 def match_ids(db: Session, tournament_ids: list[int]) -> list[int]:
@@ -224,7 +265,7 @@ def is_outdated(db: Session, week: Week, plan: WeekPlan) -> bool:
     account or adding a match show up here, as do players an admin removed. Admins
     decide when to score again.
     """
-    current, _ = load_stats_for_matches(db, match_ids(db, plan.tournament_ids))
+    loaded = load_stats_for_matches(db, match_ids(db, plan.tournament_ids))
     scores = db.scalars(
         select(UserScore)
         .join(UserTeam)
@@ -242,25 +283,32 @@ def is_outdated(db: Session, week: Week, plan: WeekPlan) -> bool:
     ):
         return True
     # Stats that weren't tracked yet when the week was scored don't count.
-    return any(
-        entry["stats"].items()
-        - aggregate_stats(current.get(entry["player_id"], [])).items()
-        for score in scores
-        for entry in score.breakdown.get("players", [])
-    )
+    for score in scores:
+        entries = score.breakdown.get("players", [])
+        drafted = {entry["player_id"] for entry in entries}
+        for entry in entries:
+            current = aggregate_stats(loaded.rows(entry["player_id"], drafted))
+            if entry["stats"].items() - current.items():
+                return True
+    return False
 
 
 def _score_with_items(
     player_id: int,
     items: list[Item],
-    stats_by_player: dict[int, list[Pms]],
-    names: dict[int, str],
+    drafted: Collection[int],
+    loaded: LoadedStats,
     scheme: ScoringScheme,
 ) -> PlayerScore:
-    """Score one player's aggregated stats with ``items`` applied."""
+    """Score one player's aggregated stats with ``items`` applied.
+
+    ``drafted`` is everyone on their team.
+    """
     modifiers = resolve_modifiers(items)
-    rows = stats_by_player.get(player_id, [])
-    score = _score_player(player_id, names.get(player_id, "?"), rows, scheme, modifiers)
+    rows = loaded.rows(player_id, drafted)
+    name = loaded.names.get(player_id, "?")
+    score = _score_player(player_id, name, rows, scheme, modifiers)
+    score.stand_ins = loaded.stand_ins(player_id, drafted)
     score.items = [item.name for item in items]
     score.base_total = round(sum(per_stat_points(score.stats, scheme, {}).values()), 2)
     score.item_points = [
@@ -285,14 +333,14 @@ def score_test_players(
     ``players`` is a list of ``(player_id, items)``. Uses only the selected
     ``match_ids`` so admins can test against a few matches or a tournament.
     """
-    stats_by_player, names = load_stats_for_matches(db, match_ids)
+    loaded = load_stats_for_matches(db, match_ids)
     # Also of those who didn't play.
     ids = [player_id for player_id, _ in players]
-    names |= {
+    loaded.names |= {
         p.id: p.name for p in db.scalars(select(Player).where(Player.id.in_(ids)))
     }
     return [
-        _score_with_items(player_id, items, stats_by_player, names, scheme)
+        _score_with_items(player_id, items, ids, loaded, scheme)
         for player_id, items in players
     ]
 
@@ -319,18 +367,24 @@ def lineup_totals(
     match_ids: list[int],
 ) -> list[float]:
     """Only the totals :func:`score_lineup` would give, for many lineups at once."""
-    stats_by_player, _ = load_stats_for_matches(db, match_ids)
-    raw = {player: aggregate_stats(rows) for player, rows in stats_by_player.items()}
+    loaded = load_stats_for_matches(db, match_ids)
+    raw = {player: aggregate_stats(rows) for player, rows in loaded.by_player.items()}
 
-    def total(player_id: int, items: list[Item]) -> float:
-        if player_id not in raw:
+    def total(player_id: int, items: list[Item], drafted: set[int]) -> float:
+        if player_id in loaded.by_stand_ins:
+            stats = aggregate_stats(loaded.rows(player_id, drafted))
+        elif player_id in raw:
+            stats = raw[player_id]
+        else:
             return 0.0
         modifiers = resolve_modifiers(items)
-        return round(
-            sum(per_stat_points(raw[player_id], scheme, modifiers).values()), 2
-        )
+        return round(sum(per_stat_points(stats, scheme, modifiers).values()), 2)
 
-    return [round(sum(total(*pick) for pick in lineup), 2) for lineup in lineups]
+    totals: list[float] = []
+    for lineup in lineups:
+        drafted = {player_id for player_id, _ in lineup}
+        totals.append(round(sum(total(*pick, drafted) for pick in lineup), 2))
+    return totals
 
 
 def score_week(
@@ -341,9 +395,7 @@ def score_week(
     Can be repeated: a team's earlier score is replaced. Teams without players are
     left out. The caller commits.
     """
-    stats_by_player, names = load_stats_for_matches(
-        db, match_ids(db, plan.tournament_ids)
-    )
+    loaded = load_stats_for_matches(db, match_ids(db, plan.tournament_ids))
     teams = db.scalars(
         select(UserTeam)
         .where(UserTeam.week_id == week.id, UserTeam.roster.any())
@@ -358,10 +410,11 @@ def score_week(
     results: list[UserScore] = []
     for team in teams:
         players: list[dict[str, Any]] = []
+        drafted = {row.player_id for row in team.roster if row.player_id is not None}
         for row in team.roster:
             # A qualifying player who is still unknown scores nothing.
             score = _score_with_items(
-                row.player_id or 0, row.items, stats_by_player, names, scheme
+                row.player_id or 0, row.items, drafted, loaded, scheme
             )
             if row.player is not None:
                 score.player_name = row.player.name
