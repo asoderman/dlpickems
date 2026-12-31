@@ -4,9 +4,9 @@ import './HeroTags.css'
 type HeroTagsProps = {
   /** Up to three short phrases, e.g. ['Finesse', 'Mobility', 'A cut above']. */
   tags: string[]
-  /** Backer colour. Defaults to black, as in the game. */
+  /** Backer colour. Defaults to black, as in the game, or off-white on a site page. */
   color?: string
-  /** Label colour. Defaults to off-white. */
+  /** Label colour. Defaults to off-white, or off-black on a site page. */
   textColor?: string
   /** Size relative to the game's (1 = 30px text). */
   scale?: number

@@ -30,6 +30,12 @@
   cursor: default;
 }
 
+/* Site pages are dark, so the game's black backer wouldn't show. */
+.site-page .hero-tags {
+  --hero-tag-color: var(--dl-off-white);
+  --hero-tag-text: var(--dl-off-black);
+}
+
 /* The site's title: as large as fits on a phone. */
 .index-header .hero-tags {
   --s: min(calc(var(--hero-tag-scale) * 1px), calc(100vw / 350));
