@@ -13,6 +13,8 @@ type DraftedListProps = {
   teamName: (player: DraftedPlayer) => string | undefined
   /** How a player scored; undefined until then. */
   scoreOf?: (player: DraftedPlayer) => PlayerBreakdown | undefined
+  /** The day the scored week starts on, to link to its matches. */
+  week?: string | null
   /** Whether all results are in; until then, players may still play. */
   final?: boolean
 }
@@ -22,6 +24,7 @@ export function DraftedList({
   players,
   teamName,
   scoreOf,
+  week = null,
   final = false,
 }: DraftedListProps) {
   return (
@@ -32,6 +35,7 @@ export function DraftedList({
           player={player}
           teamName={teamName(player)}
           score={scoreOf?.(player)}
+          week={week}
           final={final}
         />
       ))}
@@ -43,10 +47,11 @@ type DraftedRowProps = {
   player: DraftedPlayer
   teamName: string | undefined
   score: PlayerBreakdown | undefined
+  week: string | null
   final: boolean
 }
 
-function DraftedRow({ player, teamName, score, final }: DraftedRowProps) {
+function DraftedRow({ player, teamName, score, week, final }: DraftedRowProps) {
   const summary = (
     <>
       <PlayerAvatar player={player} className="avatar" />
@@ -75,12 +80,28 @@ function DraftedRow({ player, teamName, score, final }: DraftedRowProps) {
         <>
           <p className="drafted-list__points">
             <strong>{formatNumber(score.total, 2)}</strong> points
+            {score.games !== undefined && score.games > 0 && (
+              <small>
+                <GamesPlayed games={score.games} playerId={player.id} week={week} />
+              </small>
+            )}
           </p>
           <PlayerStats score={score} items={player.items} final={final} />
         </>
       )}
     </li>
   )
+}
+
+type GamesPlayedProps = { games: number; playerId: number | null; week: string | null }
+
+/** How many games the points are from, linking to them. */
+function GamesPlayed({ games, playerId, week }: GamesPlayedProps) {
+  const label = `${games} ${games === 1 ? 'game' : 'games'} played`
+  if (playerId === null || week === null) {
+    return label
+  }
+  return <Link to={`/players/${playerId}/weeks/${week}`}>{label}</Link>
 }
 
 type DraftedItemsProps = {

@@ -313,6 +313,14 @@ class PlayerMatch(RecentMatch):
     tournament_name: str | None
 
 
+class PlayerWeek(BaseModel):
+    """The matches a player's score of one week is made of."""
+
+    week_name: str
+    # Newest first.
+    matches: list[PlayerMatch]
+
+
 class DraftedPlayer(BaseModel):
     """A player on a user's team, with what they were drafted with."""
 
@@ -481,6 +489,8 @@ class UserTeam(BaseModel):
     players: list[DraftedPlayer] = Field(default_factory=list)
     owner_name: str | None = None
     week_name: str | None = None
+    # Names the week in links to its matches.
+    week_starts_on: date | None = None
     # The players are left out: others can't see them until the week locks.
     hidden: bool = False
     # Null until the week is scored.
@@ -751,6 +761,8 @@ class TestPlayerScore(BaseModel):
     player_id: int
     player_name: str
     items: list[str] = Field(default_factory=list)
+    # How many matches the stats add up.
+    games: int
     stats: dict[str, int] = Field(default_factory=dict)
     points: dict[str, float] = Field(default_factory=dict)
     total: float

@@ -164,6 +164,7 @@ def visible_teams(
         if team.week is not None:
             plan = by_monday.get(team.week.starts_on)
             shown.week_name = None if plan is None else plan.name
+            shown.week_starts_on = None if plan is None else plan.starts_on
             own = viewer is not None and viewer.id == team.user_id
             if not own and (plan is None or plan.locks_at > at):
                 shown.hidden = True

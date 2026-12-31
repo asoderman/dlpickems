@@ -46,6 +46,12 @@
 
 .drafted-list__points {
   margin: 0 0 0 auto;
+  text-align: right;
+}
+
+.drafted-list__points small {
+  display: block;
+  opacity: 0.75;
 }
 
 .drafted-list__points strong {

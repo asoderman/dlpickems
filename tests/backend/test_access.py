@@ -20,6 +20,7 @@ PUBLIC = {
     "GET /api/players/{player_id}",
     "GET /api/players/{player_id}/avatar",
     "GET /api/players/{player_id}/matches",
+    "GET /api/players/{player_id}/weeks/{starts_on}",
     "GET /api/draft/info",
     "GET /api/leaderboards",
     "POST /api/demo/fill",

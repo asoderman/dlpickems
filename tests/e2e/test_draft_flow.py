@@ -288,6 +288,12 @@ def test_sign_in_draft_and_see_the_score(
     expect(page.locator(".drafted-list__points").first).to_contain_text(
         f"{POINTS_PER_PLAYER:.2f}"
     )
+    expect(page.locator(".drafted-list__points").first).to_contain_text("1 game played")
+    # Which links to that game.
+    page.get_by_role("link", name="1 game played").first.click()
+    expect(page.get_by_role("heading", name=re.compile("^Week of"))).to_be_visible()
+    expect(page.locator(".stats-table__row-link")).to_have_count(1)
+    page.go_back()
     expect(page.locator(".stat-tiles")).to_contain_text("1st of 1")
     # Nobody else to compare with.
     expect(page.get_by_text("Better than")).to_have_count(0)

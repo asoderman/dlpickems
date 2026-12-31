@@ -149,6 +149,8 @@ class PlayerScore:
     player_id: int
     player_name: str
     items: list[str] = field(default_factory=list)
+    # How many matches ``stats`` adds up.
+    games: int = 0
     stats: dict[str, int] = field(default_factory=dict)
     points: dict[str, float] = field(default_factory=dict)
     total: float = 0.0
@@ -161,6 +163,7 @@ class PlayerScore:
             "player_id": self.player_id,
             "player_name": self.player_name,
             "items": self.items,
+            "games": self.games,
             "stats": self.stats,
             "points": self.points,
             "total": self.total,
@@ -181,6 +184,7 @@ def _score_player(
     return PlayerScore(
         player_id=player_id,
         player_name=player_name,
+        games=len(stats_rows),
         stats=raw,
         points={stat: round(value, 2) for stat, value in points.items()},
         total=round(sum(points.values()), 2),

@@ -63,17 +63,24 @@ def team_matches(db: Session, team_id: int) -> list[schemas.MatchSummary]:
 
 
 def player_matches(
-    db: Session, player_id: int, hero_names: dict[int, str]
+    db: Session,
+    player_id: int,
+    hero_names: dict[int, str],
+    tournament_ids: list[int] | None = None,
 ) -> list[schemas.PlayerMatch]:
-    """Every match a player has stats for, newest first."""
-    rows = db.execute(
-        stats_with_participants(player_id).options(
-            selectinload(Match.team1),
-            selectinload(Match.team2),
-            selectinload(Match.tournament),
-            RESULT_OPTION,
-        )
+    """Every match a player has stats for, newest first.
+
+    With ``tournament_ids``, only those of these tournaments.
+    """
+    query = stats_with_participants(player_id).options(
+        selectinload(Match.team1),
+        selectinload(Match.team2),
+        selectinload(Match.tournament),
+        RESULT_OPTION,
     )
+    if tournament_ids is not None:
+        query = query.where(Match.tournament_id.in_(tournament_ids))
+    rows = db.execute(query)
     return [
         _to_player_match(stats, match, participant, hero_names)
         for stats, match, participant in rows

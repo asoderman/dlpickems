@@ -1222,6 +1222,8 @@ def test_week_is_scored_over_every_region(
     team = client.get(f"/api/user-teams/{board['rows'][0]['user_team_id']}").json()
     assert team["score"] == 60
     assert [p["total"] for p in team["breakdown"]] == [30, 30]
+    assert [p["games"] for p in team["breakdown"]] == [1, 1]
+    assert team["week_starts_on"] == week["starts_on"]
     assert [p["slot_id"] for p in team["breakdown"]] == [
         p["slot_id"] for p in team["players"]
     ]
@@ -1281,6 +1283,17 @@ def test_results_of_a_scored_week(
     assert "item_points" not in old["breakdown"][0]
     assert not admin_client.get("/api/weeks").json()[0]["outdated"]
 
+    # Without events there is no week to link to, though the score stays.
+    for event in db.scalars(select(TournamentEvent)):
+        event.series_number = None
+    db.commit()
+    gone = users[0].get(f"/api/user-teams/{best['user_team_id']}").json()
+    assert (gone["score"], gone["week_name"], gone["week_starts_on"]) == (
+        60,
+        None,
+        None,
+    )
+
 
 def test_hidden_teams_have_no_result(
     user_client, client, db: Session, clock: Clock, night: Night
@@ -1325,6 +1338,19 @@ def test_scoring_again_replaces_and_never_touches_other_weeks(
 
     board = user_client.get("/api/leaderboards").json()
     assert (board["mine"]["points"], len(board["weeks"])) == (90, 2)
+
+    # Each week lists only its own matches.
+    url = f"/api/players/{eu[0].players[0].id}"
+    played = [
+        user_client.get(f"{url}/weeks/{starts_on}").json()
+        for starts_on in ("2027-01-04", "2027-01-11")
+    ]
+    assert [week["week_name"] for week in played] == [THIS_WEEK, NEXT_WEEK]
+    assert [len(week["matches"]) for week in played] == [2, 1]
+    # The two oldest are from the week before both.
+    everything = user_client.get(f"{url}/matches").json()
+    assert [m for week in reversed(played) for m in week["matches"]] == everything[:-2]
+    assert user_client.get(f"{url}/weeks/2027-01-18").status_code == 404
     db.expire_all()
     assert [s.total for s in db.scalars(select(UserScore))] == [60, 30]
 

@@ -18,6 +18,8 @@ type DraftResultProps = {
   scoreOf: (player: DraftedPlayer) => PlayerBreakdown | undefined
   /** All that `total` is made of, also of players taken off the team since. */
   scores: PlayerBreakdown[]
+  /** The day the week starts on, to link to its matches. */
+  week: string | null
   /** Whether all results are in. */
   final: boolean
   /** Null without anyone to compare with. */
@@ -38,6 +40,7 @@ export function DraftResult({
   teamName,
   scoreOf,
   scores,
+  week,
   final,
   percentile,
   otherScores,
@@ -79,6 +82,7 @@ export function DraftResult({
         players={players}
         teamName={teamName}
         scoreOf={scoreOf}
+        week={week}
         final={final}
       />
     </>

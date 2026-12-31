@@ -51,6 +51,7 @@ export function UserTeamPage() {
               userTeam.breakdown.find((row) => row.slot_id === player.slot_id)
             }
             scores={userTeam.breakdown}
+            week={userTeam.week_starts_on}
             final={userTeam.final}
             percentile={userTeam.standing?.percentile ?? null}
             otherScores={userTeam.other_scores}

@@ -157,6 +157,7 @@ function DemoDraft({ info, week, teams, scheme, onRestart }: DemoDraftProps) {
           players: everyone,
           owner_name: null,
           week_name: null,
+          week_starts_on: null,
           hidden: false,
           score: null,
           standing: null,
@@ -308,6 +309,7 @@ function DemoResult({ players, week, teams, onRestart }: DemoResultProps) {
         }
         scoreOf={(player) => result.players.find((row) => row.player_id === player.id)}
         scores={result.players}
+        week={week.starts_on}
         final
         percentile={result.percentile}
         otherScores={result.other_scores}

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -19,6 +19,7 @@ from dl_fantasy.services import (
     match_history,
     rosters,
     steam_ids,
+    weeks,
 )
 from dl_fantasy.services.draft import changes
 
@@ -213,6 +214,23 @@ def list_player_matches(
 ) -> list[schemas.PlayerMatch]:
     _ = get_player(player_id, db)
     return match_history.player_matches(db, player_id, heroes.load_names())
+
+
+@router.get("/{player_id}/weeks/{starts_on}", response_model=schemas.PlayerWeek)
+def get_player_week(
+    player_id: schemas.Int32, starts_on: date, db: DbSession
+) -> schemas.PlayerWeek:
+    """The matches that count for a player's score of a week."""
+    _ = get_player(player_id, db)
+    plan = next((p for p in weeks.plans(db) if p.starts_on == starts_on), None)
+    if plan is None:
+        raise not_found("Week")
+    return schemas.PlayerWeek(
+        week_name=plan.name,
+        matches=match_history.player_matches(
+            db, player_id, heroes.load_names(), plan.tournament_ids
+        ),
+    )
 
 
 def _avatar_accounts(

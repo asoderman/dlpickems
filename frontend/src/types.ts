@@ -73,6 +73,8 @@ export type TestPlayerScore = {
   player_id: number
   player_name: string
   items: string[]
+  /** How many matches the stats add up. */
+  games: number
   stats: Record<string, number>
   points: Record<string, number>
   total: number
@@ -124,10 +126,11 @@ export type UserResult = {
 
 /**
  * How a drafted player's points came about. Weeks scored before items were broken
- * down lack `base_total` and `item_points`.
+ * down lack `base_total` and `item_points`, and those scored before games were
+ * counted lack `games`.
  */
 export type PlayerBreakdown = Pick<TestPlayerScore, 'stats' | 'points' | 'total'> &
-  Partial<Pick<TestPlayerScore, 'base_total' | 'item_points'>>
+  Partial<Pick<TestPlayerScore, 'base_total' | 'item_points' | 'games'>>
 
 /** How a player did in one match. */
 export type RecentMatch = {
@@ -151,6 +154,9 @@ export type PlayerMatch = RecentMatch & {
   won: boolean | null
   tournament_name: string | null
 }
+
+/** The matches a player's score of one week is made of, newest first. */
+export type PlayerWeek = { week_name: string; matches: PlayerMatch[] }
 
 /** Someone who can be drafted. */
 type Draftable = {
@@ -240,6 +246,8 @@ export type UserTeam = {
   players: DraftedPlayer[]
   owner_name: string | null
   week_name: string | null
+  /** Names the week in links to its matches. */
+  week_starts_on: string | null
   /** Others can't see the players until the week locks. */
   hidden: boolean
   /** Null until the week is scored. */
