@@ -84,7 +84,7 @@ def _finish(client: TestClient, params: dict[str, str]) -> str:
 def test_sign_in_and_out(client: TestClient, db: Session, steam: FakeSteam):
     assert client.get("/api/auth/me").json() is None
 
-    assert _finish(client, _steam_response(client)) == "/"
+    assert _finish(client, _steam_response(client)) == "/draft"
 
     assert steam.asked[0]["openid.mode"] == "check_authentication"
     me = client.get("/api/auth/me").json()
@@ -113,7 +113,7 @@ def test_signing_in_again_uses_the_same_account(client: TestClient, db: Session)
     for nonce in ("a", "b"):
         params = _steam_response(client)
         params["openid.response_nonce"] += nonce
-        assert _finish(client, params) == "/"
+        assert _finish(client, params) == "/draft"
     assert len(db.scalars(select(User)).all()) == 1
     assert len(db.scalars(select(UserSession)).all()) == 1
 
@@ -173,7 +173,7 @@ def test_response_works_once(client: TestClient):
     params = _steam_response(client)
     cookie = f"dl_fantasy_sign_in_{params['state'][:16]}"
     state = client.cookies[cookie]
-    assert _finish(client, params) == "/"
+    assert _finish(client, params) == "/draft"
     client.cookies.clear()
     # Even with the state cookie put back.
     client.cookies.set(cookie, state)
@@ -183,14 +183,14 @@ def test_response_works_once(client: TestClient):
 def test_signing_in_from_two_tabs(client: TestClient):
     first, second = _steam_response(client), _steam_response(client)
     second["openid.response_nonce"] += "2"
-    assert _finish(client, first) == "/"
-    assert _finish(client, second) == "/"
+    assert _finish(client, first) == "/draft"
+    assert _finish(client, second) == "/draft"
 
 
 def test_failed_attempt_leaves_the_others_alone(client: TestClient):
     first, second = _steam_response(client), _steam_response(client)
     assert _finish(client, first | {"openid.mode": "cancel"}) == "/?sign-in=failed"
-    assert _finish(client, second) == "/"
+    assert _finish(client, second) == "/draft"
 
 
 def test_state_must_match_in_full(client: TestClient):

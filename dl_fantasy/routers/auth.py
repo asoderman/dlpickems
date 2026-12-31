@@ -117,7 +117,7 @@ def _finish_sign_in(
     user = users.save_user(db, steam_id, steam_ids.fetch_display_name(steam_id))
     if old_token is not None:
         sessions.end(db, old_token)
-    response = _redirect("/")
+    response = _redirect("/draft")
     set_session_cookie(response, sessions.start(db, user))
     return response
 

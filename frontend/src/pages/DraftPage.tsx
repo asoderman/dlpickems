@@ -1,11 +1,10 @@
 import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
-import screenshot from '../assets/draft-screenshot.webp'
 import { send } from '../api'
 import { Countdown } from '../components/Countdown'
 import { DraftBoard, DraftHeader, type DraftActions } from '../components/DraftBoard'
 import { DraftedPlayers } from '../components/DraftedPlayers'
-import { Rules, RulesButton } from '../components/Rules'
+import { RulesButton } from '../components/Rules'
 import { SignInPrompt } from '../components/SignIn'
 import { SitePage } from '../components/SitePage'
 import { TwitchEmbed } from '../components/TwitchEmbed'
@@ -15,7 +14,8 @@ import { useSession } from '../hooks/useSession'
 import { useTeamsById } from '../hooks/useTeamsById'
 import type { Draft, DraftInfo, ScoringScheme, UserResult } from '../types'
 
-export function IndexPage() {
+/** The signed-in user's draft for the coming week. */
+export function DraftPage() {
   const { user, loading, error } = useSession()
   const info = useListFetch<DraftInfo>('/draft/info')
   // Only for tooltips and the rules, which do without if this fails.
@@ -30,51 +30,18 @@ export function IndexPage() {
       </SitePage>
     )
   }
-  return user === null ? (
-    <Landing info={info.data} scheme={scheme} reload={info.reload} />
-  ) : (
-    <DraftPage info={info.data} scheme={scheme} reloadInfo={info.reload} />
-  )
+  if (user === null) {
+    return (
+      <SitePage>
+        <DraftHeader />
+        <SignInPrompt>Sign in to draft your own team.</SignInPrompt>
+      </SitePage>
+    )
+  }
+  return <UserDraft info={info.data} scheme={scheme} reloadInfo={info.reload} />
 }
 
-type LandingProps = {
-  info: DraftInfo
-  scheme: ScoringScheme | null
-  reload: () => Promise<void>
-}
-
-/** What this site is, for visitors who aren't signed in. */
-function Landing({ info, scheme, reload }: LandingProps) {
-  return (
-    <SitePage>
-      <DraftHeader />
-      <p className="landing__intro">
-        Fantasy drafts for Deadlock Night Shift. Every week, spend your souls on a team
-        of {MAX_TEAM_SIZE} pros, equip them with items, and climb the leaderboard with
-        what they do in their real matches.
-      </p>
-      {info.week !== null && <Countdown week={info.week} onLocked={() => void reload()} />}
-      <SignInPrompt>Sign in to draft your own team.</SignInPrompt>
-      {info.demo_weeks.length > 0 && (
-        <div className="landing__demo">
-          <span>Or</span>
-          <Link to="/demo" className="landing__demo-button">
-            Try a demo draft
-          </Link>
-        </div>
-      )}
-      <img
-        className="landing__screenshot"
-        src={screenshot}
-        alt="Drafting a team: three players to choose from, each with a price in souls and their items"
-      />
-      <h2>How it works</h2>
-      <Rules info={info} scheme={scheme} />
-    </SitePage>
-  )
-}
-
-type DraftPageProps = {
+type UserDraftProps = {
   info: DraftInfo
   scheme: ScoringScheme | null
   reloadInfo: () => Promise<void>
@@ -84,7 +51,7 @@ function post(action: string, body?: unknown): Promise<Draft> {
   return send<Draft>('POST', `/draft/${action}`, body)
 }
 
-function DraftPage({ info, scheme, reloadInfo }: DraftPageProps) {
+function UserDraft({ info, scheme, reloadInfo }: UserDraftProps) {
   const saved = useListFetch<Draft>('/draft')
   // The latest answer to a change; reloading replaces it.
   const [changed, setChanged] = useState<Draft | null>(null)

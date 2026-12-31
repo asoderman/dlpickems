@@ -4,13 +4,18 @@ import { useSession } from '../hooks/useSession'
 import { SignInLink } from './SignIn'
 import './SiteLayout.css'
 
-const LINKS = [
-  { to: '/', label: 'Draft' },
+/** `signedIn` limits a link to visitors who are, or who aren't. */
+const LINKS: { to: string; label: string; signedIn?: boolean }[] = [
+  { to: '/', label: 'Home' },
+  { to: '/draft', label: 'Draft', signedIn: true },
+  { to: '/demo', label: 'Demo Draft', signedIn: false },
   { to: '/results', label: 'Previous results', signedIn: true },
   { to: '/leaderboards', label: 'Leaderboards' },
   { to: '/players', label: 'Players' },
   { to: '/teams', label: 'Teams' },
   { to: '/matches', label: 'Matches' },
+  // Less prominent for those who can draft for real.
+  { to: '/demo', label: 'Demo Draft', signedIn: true },
 ]
 
 const CONTACT_EMAIL = 'pickems@sl.zyxwv.net'
@@ -61,7 +66,9 @@ export function SiteLayout() {
           <span />
         </button>
         <nav id="site-menu" className="site-menu__panel" aria-label="Site">
-          {LINKS.filter((link) => !link.signedIn || user !== null).map(({ to, label }) => (
+          {LINKS.filter(
+            ({ signedIn }) => signedIn === undefined || signedIn === (user !== null),
+          ).map(({ to, label }) => (
             <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}>
               {label}
             </NavLink>

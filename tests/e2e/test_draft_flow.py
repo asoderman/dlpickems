@@ -240,9 +240,38 @@ def test_sign_in_draft_and_see_the_score(
     # Sign in.
     page = _open(browser, site)
     expect(page.get_by_text("How it works")).to_be_visible()
+    page.get_by_role("button", name="Menu").click()
+    menu = page.get_by_role("navigation", name="Site")
+    links = menu.locator("> a:not(.site-menu__contact)")
+    expect(links).to_have_text(
+        ["Home", "Demo Draft", "Leaderboards", "Players", "Teams", "Matches"]
+    )
+    page.goto(f"{site}/draft")
+    expect(page.get_by_text("Sign in to draft your own team.")).to_be_visible()
+    page.goto(site)
     page.get_by_role("link", name="Sign in through Steam").first.click()
     expect(page.get_by_text("Choice 1 of 6")).to_be_visible()
     assert _souls(page) == 24000
+
+    # The home page now leads to the draft instead of to Steam.
+    page.get_by_role("button", name="Menu").click()
+    expect(links).to_have_text(
+        [
+            "Home",
+            "Draft",
+            "Previous results",
+            "Leaderboards",
+            "Players",
+            "Teams",
+            "Matches",
+            "Demo Draft",
+        ]
+    )
+    menu.get_by_role("link", name="Home", exact=True).click()
+    expect(page.get_by_text("How it works")).to_be_visible()
+    expect(page.get_by_role("link", name="Sign in through Steam")).to_have_count(0)
+    page.get_by_role("link", name="Go to your draft").click()
+    expect(page.get_by_text("Choice 1 of 6")).to_be_visible()
 
     # Draft one, sell them, re-roll, then fill the team.
     offered = page.locator(".medallion__button")
@@ -438,4 +467,8 @@ def test_pages_that_cannot_be_shown_say_so(
     # Another page works again without reloading.
     page.go_back()
     expect(page.get_by_role("heading", name="Something went wrong")).to_be_hidden()
+    expect(page.get_by_text("How it works")).to_be_visible()
+
+    # Nor is there anything to draft yet.
+    page.goto(f"{site}/draft")
     expect(page.get_by_text("No Night Shift is planned yet")).to_be_visible()
