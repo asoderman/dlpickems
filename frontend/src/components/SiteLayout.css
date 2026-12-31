@@ -130,14 +130,39 @@
   overflow-wrap: anywhere;
 }
 
-.site-menu__version {
-  padding: 0.5rem 0.75rem 0;
-  font-size: 0.8rem;
+.site-menu__legal {
+  margin: 0;
+  padding: 0.75rem 0.75rem 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
   opacity: 0.6;
 }
 
-/* Keeps it at the bottom while the account above it is still loading. */
-.site-menu__panel > a + .site-menu__version {
+/* Small print, unlike the page links above. */
+.site-menu__panel .site-menu__contact {
+  align-self: flex-start;
+  margin: 0.25rem 0.5rem 0;
+  padding: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: inherit;
+  text-transform: none;
+  text-decoration: underline;
+  border-left: 0;
+  opacity: 0.6;
+}
+
+.site-menu__panel .site-menu__contact:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+
+.site-menu__version {
+  padding: 0.5rem 0.75rem 0;
+  font-size: 0.9rem;
+  opacity: 0.6;
+}
+
+/* Keeps both at the bottom while the account above them is still loading. */
+.site-menu__panel > a + .site-menu__legal {
   margin-top: auto;
 }
 

@@ -13,6 +13,8 @@ const LINKS = [
   { to: '/matches', label: 'Matches' },
 ]
 
+const CONTACT_EMAIL = 'pickems@sl.zyxwv.net'
+
 /** Every public page, with the menu that slides in from the left. */
 export function SiteLayout() {
   const { user } = useSession()
@@ -65,6 +67,17 @@ export function SiteLayout() {
             </NavLink>
           ))}
           <AccountMenu />
+          <p className="site-menu__legal">
+            Fan-made and not affiliated with or endorsed by Valve. Deadlock and all in-game
+            assets are property of Valve Corporation.
+          </p>
+          <a
+            className="site-menu__contact"
+            href={`mailto:${CONTACT_EMAIL}`}
+            title={CONTACT_EMAIL}
+          >
+            Contact
+          </a>
           <span className="site-menu__version">v{__APP_VERSION__}</span>
         </nav>
       </div>
